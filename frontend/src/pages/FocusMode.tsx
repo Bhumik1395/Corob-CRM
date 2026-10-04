@@ -14,7 +14,7 @@ import { Legend } from "../components/ui/Legend";
 import { Segmented } from "../components/ui/Segmented";
 import { Select } from "../components/ui/Select";
 import { useFocusFilter } from "../context/FocusFilterContext";
-import { formatHours, percentOf } from "../lib/format";
+import { formatHours } from "../lib/format";
 import { COLORS } from "../lib/palette";
 
 type Panel = "regions" | "repeat";
@@ -178,13 +178,11 @@ export default function FocusMode() {
                             tone="green"
                             label="Total calls"
                             value={data.kpis.totalCalls.toLocaleString()}
-                            caption={`across ${data.kpis.totalMachines.toLocaleString()} machines`}
                         />
                         <KpiCard
                             tone="red"
                             label="Repeat calls"
                             value={data.kpis.repeatCalls.toLocaleString()}
-                            chip={`${percentOf(data.kpis.repeatCalls, data.kpis.totalMachines)}% of machines`}
                         />
                         <KpiCard label="Under-norm %" value={`${data.kpis.underNormPct}%`} />
                         <KpiCard label="Avg local call closure" value={formatHours(data.kpis.avgLocalClosureHours)} />

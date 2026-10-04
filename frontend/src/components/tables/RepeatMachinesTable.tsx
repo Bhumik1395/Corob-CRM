@@ -1,9 +1,21 @@
-import { useState, useEffect } from "react";
+import { Fragment, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { RepeatMachineRow } from "../../api/serviceCalls";
+import { Pagination } from "../ui/Pagination";
 
+const th = "px-4 py-2.5 text-left text-xs font-medium text-muted";
+const td = "px-4 py-2.5 align-top";
+
+/**
+ * Renders without its own card shell: drop it inside <Card bodyClassName="p-0">.
+ * The table body scrolls internally so the page itself stays short.
+ */
 export function RepeatMachinesTable({
-    rows, page, pageSize, totalRows, onPageChange,
+    rows,
+    page,
+    pageSize,
+    totalRows,
+    onPageChange,
 }: {
     rows: RepeatMachineRow[];
     page: number;
@@ -12,12 +24,6 @@ export function RepeatMachinesTable({
     onPageChange: (page: number) => void;
 }) {
     const [expanded, setExpanded] = useState<Set<string>>(new Set());
-    const [jumpValue, setJumpValue] = useState(String(page));
-    const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
-
-    useEffect(() => {
-        setJumpValue(String(page));
-    }, [page]);
 
     const toggle = (machine: string) => {
         setExpanded((prev) => {
@@ -28,109 +34,93 @@ export function RepeatMachinesTable({
         });
     };
 
-    const handleJump = () => {
-        const n = parseInt(jumpValue, 10);
-        if (!isNaN(n) && n >= 1 && n <= totalPages) {
-            onPageChange(n);
-        } else {
-            setJumpValue(String(page));
-        }
-    };
-
     return (
-        <div className="bg-white rounded-xl border overflow-hidden">
-            <div className="px-4 pt-3 pb-2">
-                <h3 className="text-sm font-medium">Repeat Machines ({totalRows.toLocaleString()})</h3>
-            </div>
-            <table className="w-full text-sm border-collapse">
-                <thead>
-                    <tr className="bg-gray-50 text-gray-500 text-xs uppercase">
-                        <th className="text-left p-3 border border-gray-200 w-8"></th>
-                        <th className="text-left p-3 border border-gray-200">Machine No.</th>
-                        <th className="text-left p-3 border border-gray-200">Repeat Calls</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {rows.length === 0 && (
-                        <tr><td colSpan={3} className="p-4 text-center text-gray-400 border border-gray-200">No repeat machines on this page</td></tr>
-                    )}
-                    {rows.map((row) => {
-                        const isOpen = expanded.has(row.machine_no);
-                        return (
-                            <>
-                                <tr
-                                    key={row.machine_no}
-                                    className="cursor-pointer hover:bg-gray-50"
-                                    onClick={() => toggle(row.machine_no)}
-                                >
-                                    <td className="p-3 border border-gray-200 text-gray-400">
-                                        {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                                    </td>
-                                    <td className="p-3 border border-gray-200 font-medium">{row.machine_no}</td>
-                                    <td className="p-3 border border-gray-200">{row.repeat_count}</td>
-                                </tr>
-                                {isOpen && (
-                                    <tr key={`${row.machine_no}-detail`}>
-                                        <td colSpan={3} className="border border-gray-200 p-0 bg-gray-50">
-                                            <table className="w-full text-sm table-fixed border-collapse">
-                                                <thead>
-                                                    <tr className="bg-gray-100 text-gray-500 text-xs uppercase">
-                                                        <th className="text-left p-2 pl-10 border border-gray-200 w-40">Call Date</th>
-                                                        <th className="text-left p-2 border border-gray-200 w-32">Customer</th>
-                                                        <th className="text-left p-2 border border-gray-200 w-20">Dealer Code</th>
-                                                        <th className="text-left p-2 border border-gray-200 w-40">Dealer Name</th>
-                                                        <th className="text-left p-2 border border-gray-200 w-24">City</th>
-                                                        <th className="text-left p-2 border border-gray-200 w-28">State</th>
-                                                        <th className="text-left p-2 border border-gray-200 w-24">Status</th>
-                                                        <th className="text-left p-2 border border-gray-200 w-24">Visit Type</th>
-                                                        <th className="text-left p-2 border border-gray-200 w-28">Service Type</th>
-                                                        <th className="text-left p-2 border border-gray-200">Remarks / Solution</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody className="bg-white">
-                                                    {row.calls.map((c, i) => (
-                                                        <tr key={i} className="align-top">
-                                                            <td className="p-2 pl-10 border border-gray-200 whitespace-nowrap">{c.call_date}</td>
-                                                            <td className="p-2 border border-gray-200">{c.customer}</td>
-                                                            <td className="p-2 border border-gray-200 whitespace-nowrap">{c.dealer_code}</td>
-                                                            <td className="p-2 border border-gray-200">{c.dealer_name}</td>
-                                                            <td className="p-2 border border-gray-200">{c.city}</td>
-                                                            <td className="p-2 border border-gray-200">{c.state}</td>
-                                                            <td className="p-2 border border-gray-200 whitespace-nowrap">{c.status}</td>
-                                                            <td className="p-2 border border-gray-200 whitespace-nowrap">{c.visit_type}</td>
-                                                            <td className="p-2 border border-gray-200 whitespace-nowrap">{c.service_type}</td>
-                                                            <td className="p-2 border border-gray-200 whitespace-normal break-words">{c.remarks}</td>
-                                                        </tr>
-                                                    ))}
-                                                </tbody>
-                                            </table>
+        <div className="flex flex-col">
+            <div className="max-h-[300px] overflow-auto">
+                <table className="w-full text-sm">
+                    <thead className="sticky top-0 z-10 bg-[#F6F8F7]">
+                        <tr>
+                            <th className={`${th} w-10`} aria-label="Expand" />
+                            <th className={th}>Machine no.</th>
+                            <th className={th}>Repeat calls</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {rows.length === 0 && (
+                            <tr>
+                                <td colSpan={3} className="p-6 text-center text-muted">
+                                    No repeat machines on this page
+                                </td>
+                            </tr>
+                        )}
+                        {rows.map((row) => {
+                            const isOpen = expanded.has(row.machine_no);
+                            return (
+                                <Fragment key={row.machine_no}>
+                                    <tr
+                                        className="cursor-pointer border-t border-border hover:bg-gray-50"
+                                        onClick={() => toggle(row.machine_no)}
+                                    >
+                                        <td className={`${td} text-muted`}>
+                                            {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                                        </td>
+                                        <td className={`${td} font-medium`}>{row.machine_no}</td>
+                                        <td className={td}>
+                                            <span className="rounded-full bg-red-soft px-2 py-0.5 text-xs font-medium text-red">
+                                                {row.repeat_count}
+                                            </span>
                                         </td>
                                     </tr>
-                                )}
-                            </>
-                        );
-                    })}
-                </tbody>
-            </table>
-            <div className="flex items-center justify-between p-3 border-t text-sm text-gray-500">
-                <span>{totalRows.toLocaleString()} total machines</span>
-                <div className="flex items-center gap-2">
-                    <button disabled={page <= 1} onClick={() => onPageChange(page - 1)} className="px-3 py-1 border rounded-md disabled:opacity-40">Prev</button>
-                    <span>Page</span>
-                    <input
-                        type="number"
-                        min={1}
-                        max={totalPages}
-                        value={jumpValue}
-                        onChange={(e) => setJumpValue(e.target.value)}
-                        onKeyDown={(e) => e.key === "Enter" && handleJump()}
-                        onBlur={handleJump}
-                        className="w-14 border rounded-md px-2 py-1 text-center"
-                    />
-                    <span>of {totalPages}</span>
-                    <button disabled={page >= totalPages} onClick={() => onPageChange(page + 1)} className="px-3 py-1 border rounded-md disabled:opacity-40">Next</button>
-                </div>
+                                    {isOpen && (
+                                        <tr>
+                                            <td colSpan={3} className="bg-[#F6F8F7] p-0">
+                                                <div className="overflow-x-auto">
+                                                    <table className="w-full min-w-[720px] text-sm">
+                                                        <thead>
+                                                            <tr className="text-muted">
+                                                                <th className={`${th} pl-12`}>Date</th>
+                                                                <th className={th}>Customer</th>
+                                                                <th className={th}>Dealer</th>
+                                                                <th className={th}>Location</th>
+                                                                <th className={th}>Status</th>
+                                                                <th className={th}>Visit / service</th>
+                                                                <th className={th}>Remarks / solution</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody className="bg-surface">
+                                                            {row.calls.map((c, i) => (
+                                                                <tr key={i} className="border-t border-border">
+                                                                    <td className={`${td} whitespace-nowrap pl-12`}>{c.call_date}</td>
+                                                                    <td className={td}>{c.customer}</td>
+                                                                    <td className={td}>
+                                                                        <div>{c.dealer_name}</div>
+                                                                        <div className="text-xs text-muted">{c.dealer_code}</div>
+                                                                    </td>
+                                                                    <td className={td}>
+                                                                        <div>{c.city}</div>
+                                                                        <div className="text-xs text-muted">{c.state}</div>
+                                                                    </td>
+                                                                    <td className={`${td} whitespace-nowrap`}>{c.status}</td>
+                                                                    <td className={`${td} whitespace-nowrap`}>
+                                                                        <div>{c.visit_type}</div>
+                                                                        <div className="text-xs text-muted">{c.service_type}</div>
+                                                                    </td>
+                                                                    <td className={`${td} min-w-[180px] whitespace-normal break-words`}>{c.remarks}</td>
+                                                                </tr>
+                                                            ))}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    )}
+                                </Fragment>
+                            );
+                        })}
+                    </tbody>
+                </table>
             </div>
+            <Pagination page={page} pageSize={pageSize} totalRows={totalRows} noun="machines" onPageChange={onPageChange} />
         </div>
     );
 }

@@ -11,7 +11,7 @@ import { KpiCard } from "../../components/ui/KpiCard";
 import { Pagination } from "../../components/ui/Pagination";
 import { Segmented } from "../../components/ui/Segmented";
 import { Select } from "../../components/ui/Select";
-import { formatMonthFull, formatMonthShort, percentOf } from "../../lib/format";
+import { formatMonthFull, formatMonthShort } from "../../lib/format";
 
 type TrendView = "monthly" | "weekly";
 
@@ -168,15 +168,11 @@ export default function PmDashboard() {
                             tone="green"
                             label="PM Done"
                             value={data.kpis.pmDone.toLocaleString()}
-                            chip={`${percentOf(data.kpis.pmDone, data.kpis.totalPms)}%`}
-                            caption="of total"
                         />
                         <KpiCard
                             tone="red"
                             label="Dispute"
                             value={data.kpis.pmNotDone.toLocaleString()}
-                            chip={`${percentOf(data.kpis.pmNotDone, data.kpis.totalPms)}%`}
-                            caption="of total"
                         />
                     </div>
 
