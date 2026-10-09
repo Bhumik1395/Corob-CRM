@@ -23,7 +23,7 @@ export default function App() {
         <QueryClientProvider client={queryClient}>
             <AuthProvider>
                 <SessionTimeoutGuard />
-                <Routes>
+                <Routes >
                     <Route path="/login" element={<Login />} />
                     <Route path="/unauthorized" element={<Unauthorized />} />
 

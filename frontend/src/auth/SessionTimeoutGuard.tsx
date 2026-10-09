@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./AuthContext";
+import { deleteAllPmData } from "../api/pm";
 
 const SESSION_DURATION_MS = 10 * 60 * 1000;
 const PROMPT_DURATION_MS = 30 * 1000;
+
 export default function SessionTimeoutGuard() {
-    const { authenticated, logout } = useAuth();
+    const { authenticated, token, roles, logout } = useAuth();
     const [showPrompt, setShowPrompt] = useState(false);
     const [secondsLeft, setSecondsLeft] = useState(PROMPT_DURATION_MS / 1000);
 
@@ -12,10 +14,32 @@ export default function SessionTimeoutGuard() {
     const countdownIntervalRef = useRef<number | null>(null);
     const logoutTimerRef = useRef<number | null>(null);
 
+    const tokenRef = useRef(token);
+    const rolesRef = useRef(roles);
+    tokenRef.current = token;
+    rolesRef.current = roles;
+
     const clearAllTimers = () => {
         if (sessionTimerRef.current) window.clearTimeout(sessionTimerRef.current);
         if (countdownIntervalRef.current) window.clearInterval(countdownIntervalRef.current);
         if (logoutTimerRef.current) window.clearTimeout(logoutTimerRef.current);
+    };
+
+    const signOutForInactivity = async () => {
+        if (rolesRef.current.includes("customer") && tokenRef.current) {
+            try {
+                await deleteAllPmData(tokenRef.current);
+            } catch {
+            }
+        }
+        try {
+            await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/session`, {
+                method: "DELETE",
+                credentials: "include",
+            });
+        } catch {
+        }
+        logout();
     };
 
     const startSessionTimer = () => {
@@ -31,12 +55,7 @@ export default function SessionTimeoutGuard() {
             }, 1000);
 
             logoutTimerRef.current = window.setTimeout(() => {
-                fetch(`${import.meta.env.VITE_API_BASE_URL}/api/session`, {
-                    method: "DELETE",
-                    credentials: "include",
-                }).catch(() => {}).finally(() => {
-                    logout();
-                });
+                void signOutForInactivity();
             }, PROMPT_DURATION_MS);
         }, SESSION_DURATION_MS);
     };
@@ -59,18 +78,15 @@ export default function SessionTimeoutGuard() {
 
     return (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-6">
-            <div className="bg-white rounded-xl p-6 w-full max-w-sm text-center">
-                <h3 className="text-lg font-semibold mb-2">Still there?</h3>
-                <p className="text-sm text-gray-600 mb-1">
-                    Your session will end in {secondsLeft}s.
-                </p>
-                <p className="text-xs text-gray-400 mb-6">
+            <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center">
+                <h3 className="mb-2 text-lg font-semibold">Still there?</h3>
+                <p className="mb-1 text-sm text-gray-600">Your session will end in {secondsLeft}s.</p>
+                <p className="mb-6 text-xs text-gray-400">
                     You'll be signed out and returned to the login page if you don't respond.
                 </p>
                 <button
                     onClick={handleStayLoggedIn}
-                    className="w-full text-white text-sm font-medium px-4 py-2.5 rounded-md"
-                    style={{ background: "var(--color-accent)" }}
+                    className="w-full rounded-full bg-forest px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-forest-deep"
                 >
                     Stay signed in — give me 10 more minutes
                 </button>

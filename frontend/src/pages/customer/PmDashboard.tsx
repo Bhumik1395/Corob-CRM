@@ -6,12 +6,16 @@ import { useAuth } from "../../auth/AuthContext";
 import { PmTrendChart } from "../../components/charts/PmTrendChart";
 import { PdfViewerModal } from "../../components/PdfViewerModal";
 import { PmDashboardSkeleton } from "../../components/skeletons/Pmdashboardskeleton";
+import { PmRuleQuiz } from "../../components/PmRuleQuiz";
+import { PmRuleHistory } from "../../components/PmRuleHistory";
 import { Card } from "../../components/ui/Card";
 import { KpiCard } from "../../components/ui/KpiCard";
 import { Pagination } from "../../components/ui/Pagination";
 import { Segmented } from "../../components/ui/Segmented";
 import { Select } from "../../components/ui/Select";
 import { formatMonthFull, formatMonthShort } from "../../lib/format";
+
+const ALL = "__all__";
 
 type TrendView = "monthly" | "weekly";
 
@@ -42,9 +46,10 @@ export default function PmDashboard() {
     const [detailState, setDetailState] = useState("");
     const [detailMonth, setDetailMonth] = useState("");
 
-    const [employeeCompany, setEmployeeCompany] = useState(myCompany ?? "");
+    const [employeeCompany, setEmployeeCompany] = useState(roles.includes("corob_employee") ? ALL : (myCompany ?? ""));
     const isEmployee = roles.includes("corob_employee");
     const activeCompany = isEmployee ? employeeCompany : myCompany ?? undefined;
+    const showCompanyColumn = activeCompany === ALL;
 
     const { data: companiesData } = useQuery({
         queryKey: ["companies"],
@@ -121,7 +126,7 @@ export default function PmDashboard() {
                             setEmployeeCompany(e.target.value);
                         }}
                     >
-                        <option value="">Select a company…</option>
+                        <option value={ALL}>All companies</option>
                         {companiesData?.companies.map((c) => (
                             <option key={c} value={c}>{c}</option>
                         ))}
@@ -156,12 +161,21 @@ export default function PmDashboard() {
 
             {activeCompany && !isLoading && isError && (
                 <Card>
-                    <p className="text-sm text-red">{(error as any)?.message ?? "No PM data uploaded yet for this company."}</p>
+                    <p className="text-sm text-red">
+                        {(error as any)?.detail?.message ?? (error as any)?.message ?? "Could not load PM data."}
+                    </p>
                 </Card>
             )}
 
             {showContent && data && (
                 <>
+                    {isEmployee && (
+                        <div>
+                            <PmRuleQuiz token={token!} company={activeCompany!} />
+                            <PmRuleHistory token={token!} company={activeCompany!} />
+                        </div>
+                    )}
+
                     <div className="grid grid-cols-3 gap-4">
                         <KpiCard label="Total PMs" value={data.kpis.totalPms.toLocaleString()} />
                         <KpiCard
@@ -223,8 +237,8 @@ export default function PmDashboard() {
                                                 <th className={`${th} w-10`} aria-label="Expand" />
                                                 <th className={th}>Region</th>
                                                 <th className={th}>Total</th>
-                                                <th className={th}>Closed</th>
-                                                <th className={th}>Open</th>
+                                                <th className={th}>PM Done</th>
+                                                <th className={th}>Dispute</th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -325,6 +339,7 @@ export default function PmDashboard() {
                                 <thead className="sticky top-0 z-10 bg-[#F6F8F7]">
                                     <tr>
                                         <th className={th}>Ticket no</th>
+                                        {showCompanyColumn && <th className={th}>Company</th>}
                                         <th className={th}>Dealer code</th>
                                         <th className={th}>Dealer name</th>
                                         <th className={th}>Date</th>
@@ -335,14 +350,15 @@ export default function PmDashboard() {
                                 <tbody>
                                     {data.pmDetailTable.rows.length === 0 && (
                                         <tr>
-                                            <td colSpan={6} className="p-6 text-center text-muted">
+                                            <td colSpan={showCompanyColumn ? 7 : 6} className="p-6 text-center text-muted">
                                                 No PM records match these filters
                                             </td>
                                         </tr>
                                     )}
                                     {data.pmDetailTable.rows.map((row) => (
-                                        <tr key={row.ticket_no} className="border-t border-border hover:bg-gray-50">
+                                        <tr key={`${row.company ?? ""}-${row.ticket_no}`} className="border-t border-border hover:bg-gray-50">
                                             <td className={`${td} whitespace-nowrap font-medium`}>{row.ticket_no}</td>
+                                            {showCompanyColumn && <td className={td}>{row.company}</td>}
                                             <td className={td}>{row.dealer_code}</td>
                                             <td className={td}>{row.dealer_name}</td>
                                             <td className={`${td} whitespace-nowrap`}>{row.call_date}</td>

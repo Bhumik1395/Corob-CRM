@@ -27,6 +27,7 @@ export interface PmWeeklyTrendRow {
 
 export interface PmDetailRow {
     ticket_no: string;
+    company?: string;
     dealer_code: string;
     dealer_name: string;
     call_date: string;

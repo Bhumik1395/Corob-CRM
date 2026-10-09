@@ -34,6 +34,20 @@ def get_pm_data(company: str) -> pd.DataFrame | None:
     return pd.read_pickle(io.BytesIO(row["payload"]), compression="gzip")
 
 
+def get_all_pm_data() -> pd.DataFrame | None:
+    """Every company's stored PM data combined (Corob employees' 'All companies' view)."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT payload FROM pm_data WHERE expires_at > UTC_TIMESTAMP()")
+            rows = cur.fetchall()
+            if not rows:
+                return None
+            new_expiry = datetime.utcnow() + timedelta(seconds=PM_DATA_TTL_SECONDS)
+            cur.execute("UPDATE pm_data SET expires_at = %s WHERE expires_at > UTC_TIMESTAMP()", (new_expiry,))
+    frames = [pd.read_pickle(io.BytesIO(r["payload"]), compression="gzip") for r in rows]
+    return pd.concat(frames, ignore_index=True)
+
+
 def save_pm_data(company: str, df: pd.DataFrame) -> int:
     """Merge `df` (freshly-uploaded rows) into whatever is already stored for
     this company, dedupe by ticket_no (new rows win), and persist. Returns

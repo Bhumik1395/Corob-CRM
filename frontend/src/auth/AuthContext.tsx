@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback } from "react";
 import type { ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL;
 const TOKEN_STORAGE_KEY = "corob_token";
@@ -19,6 +20,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+    const queryClient = useQueryClient();
     const [initialized, setInitialized] = useState(false);
     const [token, setToken] = useState<string | null>(null);
     const [username, setUsername] = useState<string | null>(null);
@@ -32,7 +34,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setRoles([]);
         setCompany(null);
         localStorage.removeItem(TOKEN_STORAGE_KEY);
-    }, []);
+        queryClient.cancelQueries();
+        queryClient.clear();
+    }, [queryClient]);
 
     const resolveIdentity = useCallback(async (accessToken: string): Promise<boolean> => {
         const res = await fetch(`${API_BASE}/api/me`, {
@@ -61,11 +65,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const signIn = useCallback(async (email: string, password: string): Promise<string | null> => {
         setAuthError(null);
+        queryClient.clear();
         try {
             const res = await fetch(`${API_BASE}/api/auth/login`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                credentials: "include", // needed for the device-id rate-limit cookie
+                credentials: "include",
                 body: JSON.stringify({ email, password }),
             });
             if (!res.ok) {
@@ -81,7 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } catch {
             return "Couldn't reach the server. Please try again.";
         }
-    }, [resolveIdentity, authError]);
+    }, [resolveIdentity, authError, queryClient]);
 
     const logout = useCallback(() => {
         clearIdentity();

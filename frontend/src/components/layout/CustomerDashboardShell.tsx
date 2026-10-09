@@ -34,13 +34,7 @@ export default function CustomerDashboardShell() {
                 username={username}
                 roleLabel={company ?? "Customer"}
                 onSignOut={() => setShowSignOutConfirm(true)}
-                footer={(collapsed) =>
-                    collapsed ? null : (
-                        <div className="rounded-2xl bg-forest p-4 text-sm leading-snug text-white">
-                            Signing out permanently deletes the PM data uploaded for {company}.
-                        </div>
-                    )
-                }
+
             />
 
             {showSignOutConfirm && (

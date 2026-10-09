@@ -2,8 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.core.auth import CurrentUser, require_roles
-from app.domains.pm.cache import get_pm_data
-from app.domains.pm.common import resolve_company
+from app.domains.pm.common import load_pm_df
 from app.domains.pm.outcome import next_question, count_matches, DONE, DISPUTE
 from app.domains.pm.rules_store import (get_learned_rules, save_rule, list_history, set_label, set_active)
 
@@ -27,7 +26,7 @@ def _check_label(label):
 
 @router.get("/api/pm/review/next")
 def review_next(company: str | None = None, skip: str = "", user: CurrentUser = Depends(employee_only)):
-    df = get_pm_data(resolve_company(user, company))
+    df = load_pm_df(user, company)
     if df is None:
         raise HTTPException(404, {"error": "no_data", "message": "No PM data uploaded yet for this company."})
     return next_question(df, get_learned_rules(), skip=[s for s in skip.split("|") if s])
@@ -49,7 +48,7 @@ def review_history(company: str | None = None, scope: str = "mine", user: Curren
     rules = list_history(None if scope == "all" else user.username)
     counts = {}
     if company:
-        df = get_pm_data(resolve_company(user, company))
+        df = load_pm_df(user, company)
         if df is not None:
             counts = count_matches(df, [r["phrase"] for r in rules])
     for r in rules:

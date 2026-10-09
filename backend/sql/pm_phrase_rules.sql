@@ -1,17 +1,14 @@
--- Rules learned from the Corob employees' answers on the PM page quiz.
 USE corob_service;
 CREATE TABLE IF NOT EXISTS pm_phrase_rules (
     id           INT AUTO_INCREMENT PRIMARY KEY,
-    phrase       VARCHAR(255) NOT NULL UNIQUE,           -- normalised: lowercase words, single spaces
+    phrase       VARCHAR(255) NOT NULL UNIQUE,           
     label        ENUM('PM Done', 'Dispute') NOT NULL,
     answered_by  VARCHAR(255) NOT NULL,
-    is_active    BOOLEAN NOT NULL DEFAULT TRUE,          -- "undo" = set to FALSE, never delete (audit trail)
+    is_active    BOOLEAN NOT NULL DEFAULT TRUE,         
     created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
--- The app account needs SELECT, INSERT, UPDATE on this table (no DELETE needed).
 
--- Every answer, change, removal and restore is logged, so the history can show who did what.
 CREATE TABLE IF NOT EXISTS pm_phrase_rule_log (
     id          INT AUTO_INCREMENT PRIMARY KEY,
     rule_id     INT NOT NULL,
@@ -24,4 +21,3 @@ CREATE TABLE IF NOT EXISTS pm_phrase_rule_log (
     INDEX idx_user (changed_by),
     FOREIGN KEY (rule_id) REFERENCES pm_phrase_rules(id)
 );
--- The app account needs SELECT, INSERT on pm_phrase_rule_log.
