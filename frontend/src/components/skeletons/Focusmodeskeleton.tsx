@@ -1,6 +1,5 @@
 import { SkeletonCard, SkeletonPanel } from "../Skeleton";
 
-/** Content-only skeleton: the filter row above it is real and stays interactive. */
 export function FocusModeSkeleton() {
     return (
         <div className="flex flex-col gap-4">

@@ -18,11 +18,15 @@ export interface PmRegionBreakdownRow {
 export interface PmMonthlyTrendRow {
     year_month: string;
     pm_count: number;
+    done_count: number;
+    dispute_count: number;
 }
 
 export interface PmWeeklyTrendRow {
     year_week: string;
     pm_count: number;
+    done_count: number;
+    dispute_count: number;
 }
 
 export interface PmDetailRow {
@@ -76,6 +80,7 @@ export interface ReviewHistoryRow {
 }
 
 export interface PmFilterOptions {
+    years: number[];
     states: string[];
     months: string[];
 }
@@ -84,16 +89,23 @@ export interface PmUploadResponse {
     companies: { company: string; total_rows_stored: number }[];
 }
 
+export interface PmPrintOptions {
+    periods: string[];
+    models: string[];
+}
+
 function authHeaders(token: string): HeadersInit {
     return { Authorization: `Bearer ${token}` };
 }
 
 async function handle<T>(res: Response): Promise<T> {
     if (res.status === 401) throw { error: "session_expired" };
-    if (!res.ok) throw await res.json().catch(() => ({ message: "Request failed" }));
+    if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw body?.detail ?? body ?? { message: "Request failed" };
+    }
     return res.json();
 }
-
 
 export function uploadPmFiles(
     files: File[],
@@ -131,6 +143,7 @@ export async function getPmDashboard(
     token: string,
     opts: {
         company?: string;
+        year?: number;
         state?: string;
         overallMonth?: string;
         month?: string;
@@ -143,6 +156,7 @@ export async function getPmDashboard(
 ): Promise<PmDashboardResponse> {
     const params = new URLSearchParams();
     if (opts.company) params.set("company", opts.company);
+    if (opts.year) params.set("year", String(opts.year));
     if (opts.state) params.set("state", opts.state);
     if (opts.overallMonth) params.set("overall_month", opts.overallMonth);
     if (opts.month) params.set("month", opts.month);
@@ -156,9 +170,10 @@ export async function getPmDashboard(
     return handle<PmDashboardResponse>(res);
 }
 
-export async function getPmFilterOptions(token: string, company?: string): Promise<PmFilterOptions> {
+export async function getPmFilterOptions(token: string, company?: string, year?: number): Promise<PmFilterOptions> {
     const params = new URLSearchParams();
     if (company) params.set("company", company);
+    if (year) params.set("year", String(year));
     const res = await fetch(`${API_BASE}/api/pm/filters?${params}`, { headers: authHeaders(token) });
     return handle<PmFilterOptions>(res);
 }
@@ -166,16 +181,6 @@ export async function getPmFilterOptions(token: string, company?: string): Promi
 export async function getCompanies(token: string): Promise<{ companies: string[] }> {
     const res = await fetch(`${API_BASE}/api/companies`, { headers: authHeaders(token) });
     return handle<{ companies: string[] }>(res);
-}
-
-export async function deleteAllPmData(token: string, company?: string): Promise<{ company: string; deleted: boolean }> {
-    const params = new URLSearchParams();
-    if (company) params.set("company", company);
-    const res = await fetch(`${API_BASE}/api/pm/data?${params}`, {
-        method: "DELETE",
-        headers: authHeaders(token),
-    });
-    return handle(res);
 }
 
 export function pmPdfUrl(ticketNo: string): string {
@@ -224,4 +229,146 @@ export async function removeReviewRule(token: string, id: number) {
 export async function restoreReviewRule(token: string, id: number) {
     const res = await fetch(`${API_BASE}/api/pm/review/rules/${id}/restore`, { method: "POST", headers: authHeaders(token) });
     return handle<{ restored: boolean }>(res);
+}
+
+export async function getPrintOptions(token: string, company?: string): Promise<PmPrintOptions> {
+    const params = new URLSearchParams();
+    if (company) params.set("company", company);
+    const res = await fetch(`${API_BASE}/api/pm/print/options?${params}`, { headers: authHeaders(token) });
+    return handle<PmPrintOptions>(res);
+}
+
+export async function downloadPmReport(
+    token: string,
+    opts: { company?: string; model?: string; year: number; month: number }
+): Promise<void> {
+    const params = new URLSearchParams({ year: String(opts.year), month: String(opts.month) });
+    if (opts.company) params.set("company", opts.company);
+    if (opts.model) params.set("model", opts.model);
+
+    const res = await fetch(`${API_BASE}/api/pm/print/pdf?${params}`, { headers: authHeaders(token) });
+    if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw body?.detail ?? body ?? { message: "Could not generate the PDF." };
+    }
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `PM Report ${opts.year}-${String(opts.month).padStart(2, "0")}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+}
+
+export async function fetchTicketPdf(token: string, ticketNo: string, company?: string): Promise<string> {
+    const params = new URLSearchParams({ ticket_no: ticketNo });
+    if (company) params.set("company", company);
+    const res = await fetch(`${API_BASE}/api/pm/ticket/pdf?${params}`, { headers: authHeaders(token) });
+    if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw body?.detail ?? body ?? { message: "Could not generate the PDF." };
+    }
+    return window.URL.createObjectURL(await res.blob());
+}
+
+export interface RemarkRow {
+    key: string;
+    remark: string;
+    rows: number;
+    label: "PM Done" | "Dispute" | null;
+    source: string;
+}
+
+export interface RemarkListResponse {
+    rows: RemarkRow[];
+    total: number;
+    page: number;
+    pageSize: number;
+    counts: { done: number; dispute: number; unresolved: number };
+}
+
+export async function getReviewRemarks(
+    token: string,
+    company: string | undefined,
+    opts: { status?: string; search?: string; page?: number; pageSize?: number } = {}
+): Promise<RemarkListResponse> {
+    const params = new URLSearchParams();
+    if (company) params.set("company", company);
+    params.set("status", opts.status ?? "all");
+    if (opts.search) params.set("search", opts.search);
+    params.set("page", String(opts.page ?? 1));
+    params.set("page_size", String(opts.pageSize ?? 25));
+    const res = await fetch(`${API_BASE}/api/pm/review/remarks?${params}`, { headers: authHeaders(token) });
+    return handle<RemarkListResponse>(res);
+}
+
+export interface RemarkTicketRow {
+    company: string;
+    ticket_no: string;
+    dealer_code: string;
+    dealer_name: string;
+    call_date: string;
+    remarks: string;
+    outcome: "PM Done" | "Dispute";
+    overridden: boolean;
+}
+
+export interface RemarkRowsResponse {
+    rows: RemarkTicketRow[];
+    total: number;
+    page: number;
+    pageSize: number;
+    counts: { done: number; dispute: number; overridden: number };
+}
+
+export async function getRemarkRows(token: string, company: string | undefined, key: string, page = 1, pageSize = 25) {
+    const params = new URLSearchParams({ key, page: String(page), page_size: String(pageSize) });
+    if (company) params.set("company", company);
+    const res = await fetch(`${API_BASE}/api/pm/review/rows?${params}`, { headers: authHeaders(token) });
+    return handle<RemarkRowsResponse>(res);
+}
+
+export async function markRemarkRows(
+    token: string,
+    body: {
+        company?: string;
+        remark_key: string;
+        label: "PM Done" | "Dispute" | null;
+        tickets?: { company: string; ticket_no: string }[];
+        all_rows?: boolean;
+    }
+) {
+    const res = await fetch(`${API_BASE}/api/pm/review/rows/mark`, {
+        method: "POST",
+        headers: { ...authHeaders(token), "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+    });
+    return handle<{ updated: number }>(res);
+}
+
+export async function downloadRemarksExcel(
+    token: string,
+    company: string | undefined,
+    opts: { status: string; search?: string }
+): Promise<void> {
+    const params = new URLSearchParams({ status: opts.status });
+    if (company) params.set("company", company);
+    if (opts.search) params.set("search", opts.search);
+
+    const res = await fetch(`${API_BASE}/api/pm/review/export?${params}`, { headers: authHeaders(token) });
+    if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw body?.detail ?? body ?? { message: "Could not export." };
+    }
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `PM Remarks - ${opts.status}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
 }

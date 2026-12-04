@@ -8,9 +8,19 @@ User=www-data
 WorkingDirectory=/var/www/corob-analytics/backend
 Environment=MPLCONFIGDIR=/tmp/matplotlib
 EnvironmentFile=/var/www/corob-analytics/backend/.env
-ExecStart=/var/www/corob-analytics/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 2
+ExecStart=/usr/bin/python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 2
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 
 [Install]
 WantedBy=multi-user.target

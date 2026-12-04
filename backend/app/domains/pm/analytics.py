@@ -1,17 +1,36 @@
 import pandas as pd
 
 
+def _trend(df: pd.DataFrame, period_col: str) -> list[dict]:
+    if df.empty:
+        return []
+    g = (
+        df.groupby(period_col)
+        .agg(pm_count=("ticket_no", "count"), done_count=("is_closed", "sum"))
+        .reset_index()
+        .sort_values(period_col)
+    )
+    g["pm_count"] = g["pm_count"].astype(int)
+    g["done_count"] = g["done_count"].astype(int)
+    g["dispute_count"] = g["pm_count"] - g["done_count"]
+    return g.to_dict("records")
+
+
 def compute_pm_dashboard(
     df: pd.DataFrame,
+    year: int | None = None,
     state: str | None = None,
-    overall_month: str | None = None,  
-    month: str | None = None,         
-    dealer_code: str | None = None,   
-    detail_state: str | None = None,  
-    detail_month: str | None = None,  
+    overall_month: str | None = None,
+    month: str | None = None,
+    dealer_code: str | None = None,
+    detail_state: str | None = None,
+    detail_month: str | None = None,
     page: int = 1,
     page_size: int = 50,
 ) -> dict:
+    if year is not None:
+        df = df[df["call_date"].dt.year == year]
+
     filtered = df
     if state:
         filtered = filtered[filtered["state"] == state]
@@ -62,9 +81,7 @@ def compute_pm_dashboard(
 
     monthly = filtered.copy()
     monthly["year_month"] = monthly["call_date"].dt.strftime("%Y-%m")
-    pms_per_month = monthly.groupby("year_month").size().reset_index(name="pm_count")
-    monthly_trend = pms_per_month.sort_values("year_month")
-    monthly_trend_list = monthly_trend.to_dict("records")
+    monthly_trend_list = _trend(monthly, "year_month")
 
     available_months = sorted(monthly["year_month"].unique().tolist())
     weekly_month = month or (available_months[-1] if available_months else None)
@@ -75,10 +92,7 @@ def compute_pm_dashboard(
 
     weekly = weekly_source.copy()
     weekly["year_week"] = weekly["call_date"].dt.strftime("%G-W%V")
-    weekly_trend = (
-        weekly.groupby("year_week").size().reset_index(name="pm_count").sort_values("year_week")
-    )
-    weekly_trend_list = weekly_trend.to_dict("records")
+    weekly_trend_list = _trend(weekly, "year_week")
 
     detail_source = df
     if detail_state:
@@ -125,11 +139,15 @@ def compute_pm_dashboard(
     }
 
 
-def compute_pm_filter_options(df: pd.DataFrame) -> dict:
-    months: list[str] = []
+def compute_pm_filter_options(df: pd.DataFrame, year: int | None = None) -> dict:
+    years: list[int] = []
     if "call_date" in df.columns:
-        months = sorted(
-            df["call_date"].dropna().dt.strftime("%Y-%m").unique().tolist()
-        )
-    states = sorted(df["state"].dropna().unique().tolist()) if "state" in df.columns else []
-    return {"states": states, "months": months}
+        years = sorted(int(y) for y in df["call_date"].dropna().dt.year.unique())
+
+    scoped = df[df["call_date"].dt.year == year] if year is not None else df
+
+    months: list[str] = []
+    if "call_date" in scoped.columns:
+        months = sorted(scoped["call_date"].dropna().dt.strftime("%Y-%m").unique().tolist())
+    states = sorted(scoped["state"].dropna().unique().tolist()) if "state" in scoped.columns else []
+    return {"years": years, "states": states, "months": months}

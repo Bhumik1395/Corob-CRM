@@ -1,157 +1,106 @@
-import { useState, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { getUtilizationDashboard, getFilterOptions } from "../api/serviceCalls";
-import { Search, ChevronDown, ChevronRight } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+import { useQuery, keepPreviousData } from "@tanstack/react-query";
+import { ChevronDown, ChevronRight, Search } from "lucide-react";
+import { getFilterOptions, getUtilizationDashboard } from "../api/serviceCalls";
+import type { EngineerUtilizationRow } from "../api/serviceCalls";
+import { EngineerPanel } from "../components/engineers/EngineerPanel";
+import { Card } from "../components/ui/Card";
+import { Select } from "../components/ui/Select";
+import { monthName } from "../lib/format";
+
+const th = "px-4 py-2.5 text-left text-xs font-medium text-muted";
+const td = "px-4 py-2.5";
 
 export default function EngineerUtilization() {
     const [customer, setCustomer] = useState("");
-
-    const { data: filterOptions } = useQuery({
-        queryKey: ["filterOptions"],
-        queryFn: getFilterOptions,
-    });
-
-    const { data, isLoading, isError } = useQuery({
-        queryKey: ["utilization", customer],
-        queryFn: () => getUtilizationDashboard(customer || undefined),
-    });
-
-    const [supervisorSearch, setSupervisorSearch] = useState("");
+    const [year, setYear] = useState("");
+    const [month, setMonth] = useState("");
+    const [search, setSearch] = useState("");
     const [expanded, setExpanded] = useState<Set<string>>(new Set());
+    const [selected, setSelected] = useState<EngineerUtilizationRow | null>(null);
 
-    const filteredSupervisors = useMemo(() => {
-        if (!data) return [];
-        const q = supervisorSearch.toLowerCase();
-        return data.supervisors.filter((row) => row.supervisor.toLowerCase().includes(q));
-    }, [data, supervisorSearch]);
+    const { data: filterOptions } = useQuery({ queryKey: ["filterOptions"], queryFn: getFilterOptions });
+    const { data, isLoading, isError } = useQuery({
+        queryKey: ["utilization", customer, year, month],
+        queryFn: () => getUtilizationDashboard(customer || undefined, year ? Number(year) : undefined, month ? Number(month) : undefined),
+        placeholderData: keepPreviousData,
+    });
+
+    const periods = data?.periods ?? [];
+    const years = useMemo(() => [...new Set(periods.map((p) => p.slice(0, 4)))].sort(), [periods]);
+    const monthOptions = useMemo(() => [...new Set(periods.filter((p) => !year || p.startsWith(year)).map((p) => p.slice(5, 7)))].sort(), [periods, year]);
+    const changeYear = (value: string) => {
+        setYear(value);
+        if (month && value && !periods.includes(`${value}-${month}`)) setMonth("");
+    };
 
     const engineersBySupervisor = useMemo(() => {
-        if (!data) return {};
-        const map: Record<string, typeof data.engineers> = {};
-        for (const eng of data.engineers) {
-            if (!map[eng.supervisor]) map[eng.supervisor] = [];
-            map[eng.supervisor].push(eng);
-        }
+        const map: Record<string, EngineerUtilizationRow[]> = {};
+        for (const eng of data?.engineers ?? []) (map[eng.supervisor] ??= []).push(eng);
         return map;
     }, [data]);
 
-    const toggleExpanded = (supervisor: string) => {
-        setExpanded((prev) => {
-            const next = new Set(prev);
-            if (next.has(supervisor)) next.delete(supervisor);
-            else next.add(supervisor);
-            return next;
-        });
-    };
+    const filteredSupervisors = useMemo(() => {
+        if (!data) return [];
+        const q = search.trim().toLowerCase();
+        if (!q) return data.supervisors;
+        return data.supervisors.filter((s) =>
+            s.supervisor.toLowerCase().includes(q) ||
+            (engineersBySupervisor[s.supervisor] ?? []).some((e) =>
+                e.employee_name.toLowerCase().includes(q) || String(e.eng_code).toLowerCase().includes(q)
+            )
+        );
+    }, [data, search, engineersBySupervisor]);
 
-    if (isLoading) return <p className="p-6">Loading…</p>;
-    if (isError || !data) return <p className="p-6">Failed to load dashboard data.</p>;
+    const toggle = (supervisor: string) => setExpanded((prev) => {
+        const next = new Set(prev);
+        if (next.has(supervisor)) next.delete(supervisor); else next.add(supervisor);
+        return next;
+    });
 
     return (
-        <div className="p-6">
-            <div className="flex items-center justify-between mb-1">
-                <h1 className="text-2xl font-semibold">Engineer Utilization</h1>
-                <select
-                    className="border rounded-lg px-3 py-2 text-sm"
-                    value={customer}
-                    onChange={(e) => setCustomer(e.target.value)}
-                >
+        <div className="flex flex-col gap-4 px-6 pb-6 lg:h-[calc(100vh-88px)]">
+            <div className="flex flex-wrap items-center gap-2">
+                <Select className="w-56" aria-label="Customer" value={customer} onChange={(e) => { setCustomer(e.target.value); setSelected(null); }}>
                     <option value="">All Companies</option>
-                    {filterOptions?.customers.map((c) => (
-                        <option key={c} value={c}>{c}</option>
-                    ))}
-                </select>
+                    {filterOptions?.customers.map((c) => <option key={c} value={c}>{c}</option>)}
+                </Select>
+                <Select className="w-32" aria-label="Year" value={year} onChange={(e) => changeYear(e.target.value)}>
+                    <option value="">All years</option>
+                    {years.map((y) => <option key={y} value={y}>{y}</option>)}
+                </Select>
+                <Select className="w-40" aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)}>
+                    <option value="">All months</option>
+                    {monthOptions.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}
+                </Select>
+                {data && <p className="text-xs text-muted">Based on {data.totalWorkingDays} working days ({data.distinctMonths} month{data.distinctMonths === 1 ? "" : "s"}, 26 working days each)</p>}
             </div>
-            <p className="text-sm text-gray-500 mb-6">
-                Based on {data.totalWorkingDays} working days ({data.distinctMonths} month{data.distinctMonths > 1 ? "s" : ""} in this file, 26 working days each)
-                {customer && <> — filtered to <span className="font-medium">{customer}</span></>}
-            </p>
 
-            <div className="flex items-center justify-between mb-2">
-                <h2 className="text-lg font-medium">Supervisor Overview</h2>
-                <div className="relative">
-                    <Search size={14} className="absolute left-2.5 top-2.5 text-gray-400" />
-                    <input
-                        type="text"
-                        placeholder="Search supervisor…"
-                        value={supervisorSearch}
-                        onChange={(e) => setSupervisorSearch(e.target.value)}
-                        className="border rounded-lg pl-8 pr-3 py-1.5 text-sm w-56"
-                    />
+            {isLoading && <div className="h-64 animate-pulse rounded-2xl bg-gray-100" />}
+            {!isLoading && (isError || !data) && <Card><p className="text-sm text-muted">Failed to load utilization data. Upload a Service Calls file first.</p></Card>}
+            {!isLoading && data && (
+                <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)]">
+                    <Card className="min-h-0" title="Supervisors" bodyClassName="mt-3 overflow-auto border-t border-border" actions={<div className="relative"><Search size={14} aria-hidden className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search supervisor or engineer…" aria-label="Search supervisor or engineer" className="h-9 w-60 rounded-full border border-border bg-surface pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-lime" /></div>}>
+                        <table className="w-full text-sm"><thead className="sticky top-0 z-10 bg-[#F6F8F7]"><tr><th className={`${th} w-10`} aria-label="Expand" /><th className={th}>Supervisor</th><th className={th}>Average Utilization</th></tr></thead>
+                            <tbody>
+                                {filteredSupervisors.length === 0 && <tr><td colSpan={3} className="p-6 text-center text-muted">No matching supervisors or engineers</td></tr>}
+                                {filteredSupervisors.map((row) => {
+                                    const isOpen = expanded.has(row.supervisor);
+                                    const engineers = engineersBySupervisor[row.supervisor] ?? [];
+                                    return <Fragment key={row.supervisor}>
+                                        <tr className="cursor-pointer border-t border-border hover:bg-gray-50" onClick={() => toggle(row.supervisor)}><td className={`${td} text-muted`}>{isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</td><td className={`${td} font-medium`}>{row.supervisor}</td><td className={`${td} tabular-nums`}>{row.avg_utilization_pct}%</td></tr>
+                                        {isOpen && engineers.map((eng) => {
+                                            const isSelected = selected?.eng_code === eng.eng_code;
+                                            return <tr key={eng.eng_code} onClick={() => setSelected(eng)} className={`cursor-pointer border-t border-border text-[13px] ${isSelected ? "bg-lime-soft" : "bg-[#F6F8F7] hover:bg-lime-soft/60"}`} aria-selected={isSelected}><td /><td className={`${td} pl-8 font-medium`}>{eng.employee_name || eng.eng_code}</td><td className={`${td} tabular-nums`}>{eng.utilization_pct}%</td></tr>;
+                                        })}
+                                    </Fragment>;
+                                })}
+                            </tbody>
+                        </table>
+                    </Card>
+                    <Card className="min-h-0" title="Engineer analysis" bodyClassName="mt-3 overflow-auto border-t border-border"><EngineerPanel engineer={selected} year={year} month={month} /></Card>
                 </div>
-            </div>
-
-            <div className="bg-white rounded-xl border overflow-hidden">
-                <table className="w-full text-sm border-collapse">
-                    <thead>
-                        <tr className="bg-gray-50 text-gray-500 text-xs uppercase">
-                            <th className="text-left p-3 border border-gray-200 w-8"></th>
-                            <th className="text-left p-3 border border-gray-200">Supervisor</th>
-                            <th className="text-left p-3 border border-gray-200">Engineers</th>
-                            <th className="text-left p-3 border border-gray-200">Avg Utilization %</th>
-                            <th className="text-left p-3 border border-gray-200">Avg Under-Norm %</th>
-                            <th className="text-left p-3 border border-gray-200">Total Calls</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {filteredSupervisors.length === 0 && (
-                            <tr><td colSpan={6} className="p-4 text-center text-gray-400 border border-gray-200">No matching supervisors</td></tr>
-                        )}
-                        {filteredSupervisors.map((row) => {
-                            const isOpen = expanded.has(row.supervisor);
-                            const engineers = engineersBySupervisor[row.supervisor] || [];
-                            return (
-                                <>
-                                    <tr
-                                        key={row.supervisor}
-                                        className="cursor-pointer hover:bg-gray-50"
-                                        onClick={() => toggleExpanded(row.supervisor)}
-                                    >
-                                        <td className="p-3 border border-gray-200 text-gray-400">
-                                            {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                                        </td>
-                                        <td className="p-3 border border-gray-200 font-medium">{row.supervisor}</td>
-                                        <td className="p-3 border border-gray-200">{row.num_engineers}</td>
-                                        <td className="p-3 border border-gray-200">{row.avg_utilization_pct}%</td>
-                                        <td className="p-3 border border-gray-200">{row.avg_under_norm_pct}%</td>
-                                        <td className="p-3 border border-gray-200">{row.total_calls}</td>
-                                    </tr>
-                                    {isOpen && (
-                                        <tr key={`${row.supervisor}-detail`}>
-                                            <td colSpan={6} className="border border-gray-200 p-0 bg-gray-50">
-                                                <table className="w-full text-sm border-collapse">
-                                                    <thead>
-                                                        <tr className="bg-gray-100 text-gray-500 text-xs uppercase">
-                                                            <th className="text-left p-2 pl-10 border border-gray-200">Eng Code</th>
-                                                            <th className="text-left p-2 border border-gray-200">Name</th>
-                                                            <th className="text-left p-2 border border-gray-200">Total Calls</th>
-                                                            <th className="text-left p-2 border border-gray-200">Days Quota Met</th>
-                                                            <th className="text-left p-2 border border-gray-200">Utilization %</th>
-                                                            <th className="text-left p-2 border border-gray-200">Under-Norm %</th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody className="bg-white">
-                                                        {engineers.map((eng) => (
-                                                            <tr key={eng.eng_code}>
-                                                                <td className="p-2 pl-10 border border-gray-200">{eng.eng_code}</td>
-                                                                <td className="p-2 border border-gray-200">{eng.employee_name}</td>
-                                                                <td className="p-2 border border-gray-200">{eng.total_calls}</td>
-                                                                <td className="p-2 border border-gray-200">{eng.days_quota_met}</td>
-                                                                <td className="p-2 border border-gray-200">{eng.utilization_pct}%</td>
-                                                                <td className="p-2 border border-gray-200">{eng.under_norm_pct}%</td>
-                                                            </tr>
-                                                        ))}
-                                                    </tbody>
-                                                </table>
-                                            </td>
-                                        </tr>
-                                    )}
-                                </>
-                            );
-                        })}
-                    </tbody>
-                </table>
-            </div>
+            )}
         </div>
     );
 }

@@ -4,20 +4,21 @@ import os
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-
+import jwt                     
+from jwt import PyJWTError 
 import bcrypt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import jwt
-from jose.exceptions import JWTError
 
 from app.core.db import get_connection
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
-JWT_SECRET = os.environ["JWT_SECRET"]  
+JWT_SECRET = os.environ["JWT_SECRET"]
+if len(JWT_SECRET) < 32:
+    raise RuntimeError("JWT_SECRET must be at least 32 characters")
 JWT_ALGORITHM = "HS256"
-JWT_TTL_SECONDS = int(os.getenv("JWT_TTL_SECONDS", str(60 * 10)))  
+JWT_TTL_SECONDS = int(os.getenv("JWT_TTL_SECONDS", str(60 * 15)))
 
 @dataclass
 class CurrentUser:
@@ -29,6 +30,10 @@ class CurrentUser:
     @property
     def is_corob_employee(self) -> bool:
         return "corob_employee" in self.roles
+
+    @property
+    def is_admin(self) -> bool:
+        return "admin" in self.roles
 
     @property
     def is_customer(self) -> bool:
@@ -48,17 +53,10 @@ def _issue_token(user_row: dict) -> str:
     return jwt.encode(claims, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 
-# A real bcrypt hash of a random value, used only so that authenticate() spends
-# the same amount of CPU time whether or not the email exists — otherwise an
-# attacker can enumerate valid accounts purely by measuring response latency
-# (row-found-then-checkpw is slow; row-not-found-and-return-early is fast).
 _DUMMY_HASH = bcrypt.hashpw(b"not-a-real-password-just-for-timing", bcrypt.gensalt()).decode("utf-8")
 
 
 def authenticate(email: str, password: str) -> str:
-    """Verifies email/password against MySQL, returns a signed JWT. Raises
-    HTTPException(401) on bad credentials, mirroring the old Supabase-backed
-    login() behaviour so app/api/login.py barely has to change."""
     email = email.strip().lower()
     with get_connection() as conn:
         with conn.cursor() as cur:
@@ -86,14 +84,21 @@ def _decode_token(token: str) -> dict:
     except JWTError as exc:
         raise HTTPException(401, {"error": "invalid_token", "message": str(exc)}) from exc
 
+def reissue_token(user: "CurrentUser") -> str:
+    return _issue_token({"id": user.sub, "email": user.username, "role": user.roles[0], "company_name": user.company})
 
-async def get_current_user(
+def get_current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> CurrentUser:
     if creds is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, {"error": "missing_token"})
 
     claims = _decode_token(creds.credentials)
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute("SELECT is_active FROM users WHERE id = %s", (claims["sub"],))
+        row = cur.fetchone()
+    if row is None or not row["is_active"]:
+        raise HTTPException(401, {"error": "account_disabled", "message": "This account is disabled."})
     return CurrentUser(
         sub=claims["sub"],
         username=claims["email"],
@@ -112,7 +117,6 @@ def require_roles(*allowed: str):
 
 
 def create_user(email: str, password: str, role: str, company_id: int | None = None) -> int:
-    """Admin helper for onboarding accounts (call from a one-off script/shell, not exposed as an API route)."""
     password_hash = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
     with get_connection() as conn:
         with conn.cursor() as cur:

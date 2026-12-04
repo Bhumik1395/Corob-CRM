@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, FileText, FileX, Search } from "lucide-react";
-import { getPmDashboard, getPmFilterOptions, getCompanies, pmPdfUrl } from "../../api/pm";
+import { getPmDashboard, getPmFilterOptions, getCompanies, fetchTicketPdf } from "../../api/pm";
 import { useAuth } from "../../auth/AuthContext";
 import { PmTrendChart } from "../../components/charts/PmTrendChart";
 import { PdfViewerModal } from "../../components/PdfViewerModal";
 import { PmDashboardSkeleton } from "../../components/skeletons/Pmdashboardskeleton";
-import { PmRuleQuiz } from "../../components/PmRuleQuiz";
+import { PmRemarkReview } from "../../components/PmRemarkReview";
 import { PmRuleHistory } from "../../components/PmRuleHistory";
 import { Card } from "../../components/ui/Card";
 import { KpiCard } from "../../components/ui/KpiCard";
@@ -24,10 +24,12 @@ const td = "px-4 py-2.5";
 
 export default function PmDashboard() {
     const { token, roles, company: myCompany } = useAuth();
+    const [year, setYear] = useState("");
     const [state, setState] = useState("");
     const [page, setPage] = useState(1);
     const [expandedRegions, setExpandedRegions] = useState<Set<string>>(new Set());
     const [openPdf, setOpenPdf] = useState<{ url: string; title: string } | null>(null);
+    const [pdfLoadingTicket, setPdfLoadingTicket] = useState<string | null>(null);
     const [pdfMissingTicket, setPdfMissingTicket] = useState<string | null>(null);
 
     const [trendView, setTrendView] = useState<TrendView>("monthly");
@@ -46,8 +48,8 @@ export default function PmDashboard() {
     const [detailState, setDetailState] = useState("");
     const [detailMonth, setDetailMonth] = useState("");
 
-    const [employeeCompany, setEmployeeCompany] = useState(roles.includes("corob_employee") ? ALL : (myCompany ?? ""));
-    const isEmployee = roles.includes("corob_employee");
+    const isEmployee = roles.includes("corob_employee") || roles.includes("admin");
+    const [employeeCompany, setEmployeeCompany] = useState(isEmployee ? ALL : (myCompany ?? ""));
     const activeCompany = isEmployee ? employeeCompany : myCompany ?? undefined;
     const showCompanyColumn = activeCompany === ALL;
 
@@ -58,16 +60,18 @@ export default function PmDashboard() {
     });
 
     const { data: filterOptions } = useQuery({
-        queryKey: ["pmFilterOptions", activeCompany],
-        queryFn: () => getPmFilterOptions(token!, activeCompany),
+        queryKey: ["pmFilterOptions", activeCompany, year],
+        queryFn: () => getPmFilterOptions(token!, activeCompany, year ? Number(year) : undefined),
         enabled: !!token && !!activeCompany,
+        placeholderData: keepPreviousData,
     });
 
     const { data, isLoading, isFetching, isError, error } = useQuery({
-        queryKey: ["pmDashboard", activeCompany, state, weeklyMonth, dealerSearch, detailState, detailMonth, page],
+        queryKey: ["pmDashboard", activeCompany, year, state, weeklyMonth, dealerSearch, detailState, detailMonth, page],
         queryFn: () =>
             getPmDashboard(token!, {
                 company: activeCompany,
+                year: year ? Number(year) : undefined,
                 state: state || undefined,
                 month: weeklyMonth,
                 dealerCode: dealerSearch || undefined,
@@ -79,6 +83,10 @@ export default function PmDashboard() {
         placeholderData: keepPreviousData,
     });
 
+    useEffect(() => {
+        if (year && filterOptions && !filterOptions.years.includes(Number(year))) setYear("");
+    }, [filterOptions, year]);
+
     const toggleRegion = (region: string) =>
         setExpandedRegions((prev) => {
             const next = new Set(prev);
@@ -87,19 +95,23 @@ export default function PmDashboard() {
             return next;
         });
 
-    const handleOpenPdf = async (ticketNo: string) => {
+    const closePdf = () => {
+        if (openPdf) window.URL.revokeObjectURL(openPdf.url);
+        setOpenPdf(null);
+    };
+
+    const handleOpenPdf = async (ticketNo: string, rowCompany?: string) => {
         setPdfMissingTicket(null);
-        const url = pmPdfUrl(ticketNo);
+        setPdfLoadingTicket(ticketNo);
+        const pdfCompany = rowCompany || (activeCompany && activeCompany !== ALL ? activeCompany : undefined);
         try {
-            const res = await fetch(url, { method: "HEAD" });
-            const contentType = res.headers.get("content-type") ?? "";
-            if (res.ok && contentType.includes("application/pdf")) {
-                setOpenPdf({ url, title: `PM Report — ${ticketNo}` });
-            } else {
-                setPdfMissingTicket(ticketNo);
-            }
+            const url = await fetchTicketPdf(token!, ticketNo, pdfCompany);
+            if (openPdf) window.URL.revokeObjectURL(openPdf.url);
+            setOpenPdf({ url, title: `PM Report — ${ticketNo}` });
         } catch {
             setPdfMissingTicket(ticketNo);
+        } finally {
+            setPdfLoadingTicket(null);
         }
     };
 
@@ -110,8 +122,18 @@ export default function PmDashboard() {
         data == null
             ? []
             : trendView === "monthly"
-                ? data.monthlyTrend.map((d) => ({ label: formatMonthShort(d.year_month), value: d.pm_count }))
-                : data.weeklyTrend.map((d) => ({ label: d.year_week, value: d.pm_count }));
+                ? data.monthlyTrend.map((d) => ({
+                    label: formatMonthShort(d.year_month),
+                    value: d.pm_count,
+                    done: d.done_count,
+                    dispute: d.dispute_count,
+                }))
+                : data.weeklyTrend.map((d) => ({
+                    label: d.year_week,
+                    value: d.pm_count,
+                    done: d.done_count,
+                    dispute: d.dispute_count,
+                }));
 
     return (
         <div className="flex flex-col gap-4 px-6 pb-6">
@@ -129,6 +151,24 @@ export default function PmDashboard() {
                         <option value={ALL}>All companies</option>
                         {companiesData?.companies.map((c) => (
                             <option key={c} value={c}>{c}</option>
+                        ))}
+                    </Select>
+                )}
+                {activeCompany && (
+                    <Select
+                        className="w-36"
+                        aria-label="Year"
+                        value={year}
+                        onChange={(e) => {
+                            setPage(1);
+                            setWeeklyMonth(undefined);
+                            setDetailMonth("");
+                            setYear(e.target.value);
+                        }}
+                    >
+                        <option value="">All years</option>
+                        {filterOptions?.years.map((y) => (
+                            <option key={y} value={y}>{y}</option>
                         ))}
                     </Select>
                 )}
@@ -171,7 +211,7 @@ export default function PmDashboard() {
                 <>
                     {isEmployee && (
                         <div>
-                            <PmRuleQuiz token={token!} company={activeCompany!} />
+                            <PmRemarkReview token={token!} company={activeCompany!} />
                             <PmRuleHistory token={token!} company={activeCompany!} />
                         </div>
                     )}
@@ -225,7 +265,7 @@ export default function PmDashboard() {
                                 </>
                             }
                         >
-                            <PmTrendChart data={trendPoints} seriesName={trendView === "monthly" ? "PMs this month" : "PMs this week"} />
+                            <PmTrendChart data={trendPoints} />
                         </Card>
 
                         {!state && data.regionBreakdown.length > 0 && (
@@ -330,7 +370,7 @@ export default function PmDashboard() {
                         {pdfMissingTicket && (
                             <div className="mx-5 mt-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
                                 <FileX size={14} className="shrink-0" />
-                                PDF not found for ticket {pdfMissingTicket}.
+                                Could not generate the PDF for ticket {pdfMissingTicket}.
                             </div>
                         )}
 
@@ -365,10 +405,12 @@ export default function PmDashboard() {
                                             <td className={td}>{row.remarks}</td>
                                             <td className={td}>
                                                 <button
-                                                    onClick={() => handleOpenPdf(row.ticket_no)}
-                                                    className="flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-xs transition-colors hover:bg-gray-50"
+                                                    onClick={() => handleOpenPdf(row.ticket_no, row.company)}
+                                                    disabled={pdfLoadingTicket === row.ticket_no}
+                                                    className="flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-xs transition-colors hover:bg-gray-50 disabled:opacity-60"
                                                 >
-                                                    <FileText size={12} /> View
+                                                    <FileText size={12} />
+                                                    {pdfLoadingTicket === row.ticket_no ? "Loading…" : "View"}
                                                 </button>
                                             </td>
                                         </tr>
@@ -387,7 +429,7 @@ export default function PmDashboard() {
                 </>
             )}
 
-            {openPdf && <PdfViewerModal url={openPdf.url} title={openPdf.title} onClose={() => setOpenPdf(null)} />}
+            {openPdf && <PdfViewerModal url={openPdf.url} title={openPdf.title} onClose={closePdf} />}
         </div>
     );
 }

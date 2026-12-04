@@ -35,6 +35,21 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+.expanded-body>* {
+  flex-shrink: 0;
+}
+
+.expanded-body [class*="max-h-["] {
+  max-height: none !important;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.expanded-body>.flex-col {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition-duration: 0.01ms !important;

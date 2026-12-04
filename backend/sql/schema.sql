@@ -15,7 +15,7 @@ CREATE TABLE users (
     id             INT AUTO_INCREMENT PRIMARY KEY,
     email          VARCHAR(255) NOT NULL UNIQUE,
     password_hash  VARCHAR(255) NOT NULL,
-    role           ENUM('customer', 'corob_employee') NOT NULL,
+    role           ENUM('customer', 'corob_employee', 'admin') NOT NULL,
     company_id     INT NULL,
     is_active      BOOLEAN NOT NULL DEFAULT TRUE,
     created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -23,8 +23,9 @@ CREATE TABLE users (
 );
 
 CREATE TABLE service_call_sessions (
-    session_id   CHAR(36) PRIMARY KEY,           
-    payload      LONGBLOB NOT NULL,              
+    session_id   CHAR(36) PRIMARY KEY,
+    owner_sub    VARCHAR(64) NOT NULL DEFAULT '',
+    payload      LONGBLOB NOT NULL,
     expires_at   DATETIME NOT NULL,
     created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_expires (expires_at)
@@ -33,10 +34,19 @@ CREATE TABLE service_call_sessions (
 CREATE TABLE pm_data (
     company_slug VARCHAR(255) PRIMARY KEY,
     company_name VARCHAR(255) NOT NULL,
-    payload      LONGBLOB NOT NULL,                
+    payload      LONGBLOB NOT NULL,
     expires_at   DATETIME NOT NULL,
     updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_expires (expires_at)
+);
+
+CREATE TABLE audit_log (
+    id      BIGINT AUTO_INCREMENT PRIMARY KEY,
+    at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    actor   VARCHAR(255) NOT NULL,
+    action  VARCHAR(64) NOT NULL,
+    detail  VARCHAR(500) NOT NULL DEFAULT '',
+    INDEX idx_at (at)
 );
 
 CREATE TABLE login_attempts (

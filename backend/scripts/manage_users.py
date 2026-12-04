@@ -1,23 +1,3 @@
-#!/usr/bin/env python3
-"""User administration for Corob Service Analytics. Run ON THE SERVER.
-
-    cd backend
-    set -a && source .env && set +a          # loads the MySQL settings
-    python scripts/manage_users.py <command> ...
-
-Commands
-    add            --email E --role customer|corob_employee [--company "Name"]
-    list
-    passwd         --email E                      reset a password
-    deactivate     --email E                      block login (keeps the record)
-    activate       --email E
-    unlock         --email E                      clear a "too many attempts" lockout
-    add-company    --name "Name" --domain example.com
-    list-companies
-
-Passwords are typed at a hidden prompt, never on the command line, so they don't
-end up in shell history or `ps`. They're stored as bcrypt hashes only.
-"""
 from __future__ import annotations
 
 import argparse
@@ -29,12 +9,12 @@ from pathlib import Path
 import bcrypt
 import pymysql
 
-# make `app` importable when run as `python scripts/manage_users.py`
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from app.core.db import get_connection  # noqa: E402
+from app.core.db import get_connection
 
 MIN_PASSWORD_LEN = 10
-MAX_PASSWORD_BYTES = 72  # bcrypt ignores everything past 72 bytes
+MAX_PASSWORD_BYTES = 72
 ROLES = ("customer", "corob_employee")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -70,8 +50,14 @@ def find_user(cur, email: str):
     cur.execute("SELECT id, is_active FROM users WHERE email = %s", (email,))
     return cur.fetchone()
 
+def _clear_lockouts(cur, email: str):
+    key = f"email:{email[:150]}"
+    cur.execute(
+        "DELETE FROM login_attempts WHERE device_ip_key = %s OR LEFT(device_ip_key, %s) = %s",
+        (key, len(key) + 1, key + ":"),
+    )
 
-# ---------------------------------------------------------------- commands
+
 def cmd_add(a):
     email = norm_email(a.email)
     company_id = None
@@ -126,7 +112,7 @@ def cmd_passwd(a):
             die(f"no user {email}")
         pw = prompt_password()
         cur.execute("UPDATE users SET password_hash = %s WHERE email = %s", (hash_pw(pw), email))
-        cur.execute("DELETE FROM login_attempts WHERE device_ip_key = %s", (f"email:{email}",))
+        _clear_lockouts(cur, email)
     print(f"password updated for {email}")
 
 
@@ -136,9 +122,7 @@ def _set_active(email_raw: str, active: bool):
         if not find_user(cur, email):
             die(f"no user {email}")
         cur.execute("UPDATE users SET is_active = %s WHERE email = %s", (active, email))
-    print(f"{email} is now {'active' if active else 'DEACTIVATED'}"
-          + ("" if active else " (an existing login token stays valid until it expires)"))
-
+    print(f"{email} is now {'active' if active else 'DEACTIVATED'}")
 
 def cmd_deactivate(a):
     _set_active(a.email, False)
@@ -151,7 +135,7 @@ def cmd_activate(a):
 def cmd_unlock(a):
     email = norm_email(a.email)
     with get_connection() as conn, conn.cursor() as cur:
-        cur.execute("DELETE FROM login_attempts WHERE device_ip_key = %s", (f"email:{email}",))
+        _clear_lockouts(cur, email)
     print(f"lockout cleared for {email}")
 
 
