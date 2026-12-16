@@ -14,6 +14,11 @@ PM_SCHEMA_CONTRACT = {
     "max_rows": 200_000,
 }
 
+DB_REQUIRED_COLUMNS = [
+    "Ticket_no", "m_plant_cd", "deal_region", "state_nm", "call_date",
+    "call_resolved_date", "call_st", "cat", "se_code",
+]
+
 PM_COLUMN_MAP = {
     "Ticket No": "ticket_no",
     "Master Customer": "company",
@@ -37,4 +42,25 @@ PM_COLUMN_MAP = {
     "City/Location": "city",
     "Call Closure Address": "call_closure_address",
     "Remarks/Solution Provided": "remarks",
+    "Ticket_no": "ticket_no",
+    "m_plant_cd": "company",
+    "com_name": "customer_name",
+    "deal_region": "region",
+    "state_nm": "state",
+    "serial_no": "machine_no",
+    "m_equip_model": "machine_model",
+    "call_date": "call_date",
+    "call_attended_date": "call_attended_date",
+    "call_resolved_date": "call_close_date",
+    "call_st": "call_status",
+    "cat": "loc_up_rem",
+    "se_code": "eng_code",
+    "owned_by": "employee_name",
+    "tl_name": "supervisor",
+    "status_otp": "satisfaction_status",
+    "m_sap_cd": "dealer_code",
+    "deal_name": "dealer_name",
+    "location_nm": "city",
+    "call_closure_address": "call_closure_address",
+    "m_remark": "remarks",
 }

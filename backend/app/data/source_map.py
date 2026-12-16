@@ -12,30 +12,30 @@ class SourceTable:
 
 PM = SourceTable(
     table="table_pm",
-    company_col="company_name",
+    company_col="m_plant_cd",
     date_col="call_date",
-    order_by="ticket_no",
+    order_by="Ticket_no",
     columns={
-        "company_name": "Master Customer",
-        "ticket_no": "Ticket No",
+        "m_plant_cd": "Master Customer",
+        "Ticket_no": "Ticket No",
     },
 )
 
 INSTALLATION = SourceTable(
     table="table_installation",
-    company_col="company_name",
+    company_col="com_name",
     date_col="install_date",
     columns={
-        "company_name": "Customer Name",
+        "com_name": "Customer Name",
     },
 )
 
 SERVICE_CALLS = SourceTable(
     table="table_service_calls",
-    company_col="company_name",
+    company_col="com_name",
     date_col="call_date",
     columns={
-        "company_name": "Company",
+        "com_name": "Company",
     },
 )
 
