@@ -1,17 +1,13 @@
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
-import { AlertCircle, Eye, EyeOff, ImageIcon } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import { AuthInitSkeleton } from "../components/skeletons/Authinitskeleton";
 import corobLogo from "../assets/corob-logo.png";
-
-const LOGIN_IMAGE: string | null = null;
-
-const WAVE =
-    "M0.26,0 C0.15,0.14 0.34,0.24 0.23,0.38 C0.13,0.51 0.27,0.60 0.18,0.74 C0.12,0.84 0.20,0.93 0.15,1 L1,1 L1,0 Z";
+import loginImage from "../assets/corob.png";
 
 const field =
-    "h-11 w-full rounded-full border border-gray-300 bg-surface px-5 text-sm text-[#3F4D47] outline-none transition-colors placeholder:text-gray-400 hover:border-gray-400 focus-visible:border-[#4B6454] focus-visible:ring-2 focus-visible:ring-[#4B6454]/25";
+    "h-12 w-full rounded-full border border-gray-300 bg-surface pl-11 pr-5 text-sm text-ink outline-none transition-colors placeholder:text-gray-400 hover:border-gray-400 focus-visible:border-forest focus-visible:ring-2 focus-visible:ring-lime/60";
 
 export default function Login() {
     const { initialized, authenticated, roles, signIn } = useAuth();
@@ -45,33 +41,14 @@ export default function Login() {
     };
 
     return (
-        <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-bg p-4 sm:p-8">
+        <div className="flex min-h-screen items-center justify-center bg-bg p-4 sm:p-8">
+            <div className="grid w-full max-w-6xl overflow-hidden rounded-[2rem] bg-surface shadow-[0_20px_60px_rgba(20,40,30,0.14)] lg:min-h-[640px] lg:grid-cols-[1fr_1.5fr]">
+                {/* Form side */}
+                <div className="flex flex-col px-8 py-10 sm:px-14">
+                    <img src={corobLogo} alt="Corob" className="h-9 w-auto self-start" />
 
-            <div aria-hidden className="pointer-events-none absolute -left-24 top-8 h-80 w-80 rounded-full bg-green/20 blur-3xl" />
-            <div aria-hidden className="pointer-events-none absolute -bottom-24 -right-16 h-96 w-96 rounded-full bg-forest/15 blur-3xl" />
-
-            <svg width="0" height="0" className="absolute" aria-hidden focusable="false">
-                <defs>
-                    <clipPath id="login-wave-1" clipPathUnits="objectBoundingBox">
-                        <path d={WAVE} />
-                    </clipPath>
-                    <clipPath id="login-wave-2" clipPathUnits="objectBoundingBox">
-                        <path d={WAVE} transform="translate(-0.045 0)" />
-                    </clipPath>
-                    <clipPath id="login-wave-3" clipPathUnits="objectBoundingBox">
-                        <path d={WAVE} transform="translate(-0.09 0)" />
-                    </clipPath>
-                </defs>
-            </svg>
-
-            <div className="relative grid w-full max-w-5xl overflow-hidden rounded-[2rem] bg-surface shadow-[0_20px_60px_rgba(20,40,30,0.14)] lg:min-h-[600px] lg:grid-cols-2">
-
-                <div className="flex items-center justify-center px-8 py-12 sm:px-14">
-                    <form onSubmit={handleSubmit} className="w-full max-w-xs">
-
-                        <img src={corobLogo} alt="Corob" className="mx-auto mb-8 h-8 w-auto lg:hidden" />
-
-                        <h1 className="mb-8 text-center text-2xl font-medium text-[#3F4D47]">Sign in</h1>
+                    <form onSubmit={handleSubmit} className="my-auto w-full max-w-sm py-10">
+                        <h1 className="mb-8 text-3xl font-semibold text-ink">Welcome back</h1>
 
                         {error && (
                             <div
@@ -83,24 +60,28 @@ export default function Login() {
                             </div>
                         )}
 
-                        <label htmlFor="email" className="mb-1.5 ml-4 block text-xs text-muted">
+                        <label htmlFor="email" className="mb-1.5 ml-4 block text-xs font-medium text-muted">
                             Work email
                         </label>
-                        <input
-                            id="email"
-                            type="email"
-                            required
-                            autoComplete="username"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            placeholder="you@corob.com"
-                            className={`${field} mb-5`}
-                        />
+                        <div className="relative mb-5">
+                            <Mail size={16} aria-hidden className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+                            <input
+                                id="email"
+                                type="email"
+                                required
+                                autoComplete="username"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                                placeholder="you@email.com"
+                                className={field}
+                            />
+                        </div>
 
-                        <label htmlFor="password" className="mb-1.5 ml-4 block text-xs text-muted">
+                        <label htmlFor="password" className="mb-1.5 ml-4 block text-xs font-medium text-muted">
                             Password
                         </label>
-                        <div className="relative mb-7">
+                        <div className="relative mb-8">
+                            <Lock size={16} aria-hidden className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
                             <input
                                 id="password"
                                 type={showPassword ? "text" : "password"}
@@ -108,6 +89,7 @@ export default function Login() {
                                 autoComplete="current-password"
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
+                                placeholder="Enter your password"
                                 className={`${field} pr-12`}
                             />
                             <button
@@ -123,35 +105,19 @@ export default function Login() {
                         <button
                             type="submit"
                             disabled={submitting}
-                            className="h-11 w-full rounded-full bg-[#4B6454] text-sm font-medium text-white transition-colors hover:bg-[#3C5345] disabled:opacity-60"
+                            className="h-12 w-full rounded-full bg-forest text-sm font-medium text-white shadow-[0_8px_20px_rgba(22,74,56,0.25)] transition-all hover:bg-forest-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime disabled:opacity-60"
                         >
                             {submitting ? "Signing in…" : "Sign in"}
                         </button>
                     </form>
                 </div>
 
-                <aside className="hidden flex-col lg:flex">
-                    <div className="flex h-28 shrink-0 items-center justify-center">
-                        <img src={corobLogo} alt="Corob" className="h-10 w-auto" />
-                    </div>
-
-                    <div
-                        className="relative min-h-[360px] flex-1"
-                        style={{ filter: "drop-shadow(-4px 2px 8px rgba(20,40,30,0.14))" }}
-                    >
-                        <div className="absolute inset-0 bg-[#E4E8E6]" style={{ clipPath: "url(#login-wave-3)" }} />
-                        <div className="absolute inset-0 bg-[#F0F2F1]" style={{ clipPath: "url(#login-wave-2)" }} />
-                        <div className="absolute inset-0 bg-[#CFDAD3]" style={{ clipPath: "url(#login-wave-1)" }}>
-                            {LOGIN_IMAGE ? (
-                                <img src={LOGIN_IMAGE} alt="" className="h-full w-full object-cover" />
-                            ) : (
-                                <div className="flex h-full w-full flex-col items-center justify-center gap-2 pl-[20%] text-[#4B6454]">
-                                    <ImageIcon size={28} aria-hidden />
-                                    <span className="text-sm">Image goes here</span>
-                                </div>
-                            )}
-                        </div>
-                    </div>
+                <aside className="relative hidden border-l border-border bg-[#F4F5F5] lg:block">
+                    <img
+                        src={loginImage}
+                        alt=""
+                        className="absolute inset-0 h-full w-full object-cover object-[16%_center]"
+                    />
                 </aside>
             </div>
         </div>
