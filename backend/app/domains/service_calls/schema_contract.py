@@ -15,16 +15,12 @@ SCHEMA_CONTRACT = {
     "max_rows": 200_000,
 }
 
-DB_REQUIRED_COLUMNS = [
-    "com_name", "state_nm", "deal_region", "serial_no", "call_date",
-    "se_code", "owned_by", "cat", "tl_name",
-]
-
 COLUMN_MAP = {
     "Customer Name": "customer",
     "ZM/State": "state",
     "Region": "region",
     "Machine No.": "machine_no",
+    "Status": "status",
     "Call Date": "call_date",
     "Visit Verification": "visit_type",
     "Service Type": "service_type",
@@ -41,7 +37,8 @@ COLUMN_MAP = {
     "com_name": "customer",
     "state_nm": "state",
     "deal_region": "region",
-    "serial_no": "machine_no",
+    "m_equip_serial_no": "machine_no",
+    "call_st": "status",
     "call_date": "call_date",
     "service_type": "service_type",
     "se_code": "eng_code",

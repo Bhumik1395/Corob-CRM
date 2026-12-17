@@ -131,6 +131,17 @@ def run_phase_1_current_year() -> tuple[pd.DataFrame | None, pd.DataFrame | None
     return svc_cy, pm_cy, inst_cy
 
 
+def _safe(step: str, failed: list[str], fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except Exception as exc:
+        log.exception("Phase 2 step failed: %s", step)
+        failed.append(step)
+        with _lock:
+            _state.last_error = f"{step}: {exc}"
+        return None
+
+
 def run_phase_2_history(
     svc_cy: pd.DataFrame | None,
     pm_cy: pd.DataFrame | None,
@@ -139,6 +150,7 @@ def run_phase_2_history(
 ) -> None:
     gen = _generation if generation is None else generation
     year_start, _ = _current_year_bounds()
+    failed: list[str] = []
 
     def cancelled() -> bool:
         return _stop_event.is_set() or gen != _generation
@@ -151,14 +163,14 @@ def run_phase_2_history(
             return
 
         log.info("Phase 2 [1/4] Pulling & processing historical Service Calls (< %s)", year_start)
-        svc_hist = load_service_range(None, date_to=year_start)
+        svc_hist = _safe("history_service", failed, load_service_range, None, date_to=year_start)
         if cancelled():
             return
         set_service_data(_concat_frames(svc_cy, svc_hist))
         _record_step("history_service", 0 if svc_hist is None else len(svc_hist))
 
         log.info("Phase 2 [2/4] Pulling & analysing historical PM (< %s)", year_start)
-        pm_hist = load_pm_range(None, date_to=year_start)
+        pm_hist = _safe("history_pm", failed, load_pm_range, None, date_to=year_start)
         pm_merged = _concat_frames(pm_cy, pm_hist)
         if pm_merged is not None and not pm_merged.empty:
             pm_merged = dedupe_pm_rows(pm_merged)
@@ -172,7 +184,7 @@ def run_phase_2_history(
         _record_step("history_pm", 0 if pm_hist is None else len(pm_hist))
 
         log.info("Phase 2 [3/4] Pulling & processing historical Installation (< %s)", year_start)
-        inst_hist = load_installation_range(None, date_to=year_start)
+        inst_hist = _safe("history_installation", failed, load_installation_range, None, date_to=year_start)
         inst_merged = _concat_frames(inst_cy, inst_hist)
 
         log.info("Phase 2 [4/4] Running cross-domain engineer analysis on merged datasets")
@@ -188,16 +200,15 @@ def run_phase_2_history(
         _record_step("history_analysis_complete")
 
         with _lock:
-            _state.phase = "ready"
-            _state.history_ready = True
+            _state.phase = "history_partial" if failed else "ready"
+            _state.history_ready = not failed
             _state.history_completed_at = _now_iso()
-        log.info("Phase 2 complete: full historical dataset loaded and analysed")
+        log.info("Phase 2 finished, failed steps: %s", failed or "none")
     except Exception as exc:
         log.exception("Phase 2 history pull/analysis failed")
         with _lock:
             _state.phase = "history_failed"
             _state.last_error = str(exc)
-
 
 def start_startup_load(background_history: bool = True) -> None:
     global _history_thread, _generation

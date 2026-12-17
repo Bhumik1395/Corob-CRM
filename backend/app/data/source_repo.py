@@ -7,6 +7,10 @@ import pandas as pd
 from app.core.db import get_source_connection
 from app.data.source_map import SourceTable
 from app.data.ttl_cache import cache
+from app.core.config import SOURCE_MAX_ROWS, SOURCE_QUERY_TIMEOUT_MS, SOURCE_FETCH_CHUNK
+
+class QueryLimitExceeded(RuntimeError):
+    pass
 
 ALL = "__all__"
 
@@ -48,13 +52,19 @@ def select_sql(
     return sql
 
 
-def fetch_df(sql: str, params: tuple = ()) -> pd.DataFrame:
-    with get_source_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(sql, params)
-            rows = cur.fetchall()
-            cols = [d[0] for d in cur.description]
-
+def fetch_df(sql: str, params: tuple = (), max_rows: int | None = None) -> pd.DataFrame:
+    cap = max_rows or SOURCE_MAX_ROWS
+    rows: list = []
+    with get_source_connection() as conn, conn.cursor() as cur:
+        cur.execute(_with_timeout(sql), params)
+        cols = [d[0] for d in cur.description]
+        while True:
+            chunk = cur.fetchmany(SOURCE_FETCH_CHUNK)
+            if not chunk:
+                break
+            rows.extend(chunk)
+            if len(rows) > cap:
+                raise QueryLimitExceeded(f"Query returned more than {cap} rows; narrow the date range")
     return pd.DataFrame.from_records(rows, columns=cols, coerce_float=True)
 
 
@@ -124,3 +134,7 @@ def verify_tables(specs) -> list[str]:
         except Exception as exc:
             problems.append(f"{spec.table}: {exc}")
     return problems
+
+def _with_timeout(sql: str) -> str:
+    return sql.replace("SELECT ", f"SELECT /*+ MAX_EXECUTION_TIME({SOURCE_QUERY_TIMEOUT_MS}) */ ", 1)
+        

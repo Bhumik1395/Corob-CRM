@@ -13,6 +13,7 @@ from app.domains._common import month_bounds, month_end_date, norm_code
 from app.domains.machine_ownership.models import MachineOwnerHistory
 
 from .models import OpenInstallationRow, PointManual
+from app.data.source_repo import _with_timeout
 
 SERVICE_TABLE = "table_service_calls"
 SERVICE_MAP = {
@@ -38,10 +39,9 @@ def _sel(table: str, cmap: dict) -> str:
 
 
 def _src_rows(sql: str, params: dict | None = None) -> tuple[list[str], list[dict]]:
-    """Run a read-only query on the source database."""
     with get_source_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(sql, params or {})
+            cur.execute(_with_timeout(sql), params or {})
             rows = cur.fetchall()
             cols = [d[0] for d in cur.description]
     return cols, rows
@@ -106,7 +106,6 @@ def get_open_installation(db: Session, year: int, month: int) -> pd.Series | Non
 
 
 def save_open_installation(db: Session, data: bytes, as_of: date) -> int:
-    """Excel sheet 'Installation Data' with column 'Employee Code' (one row per open installation)."""
     df = pd.read_excel(io.BytesIO(data), sheet_name="Installation Data", dtype=object)
     cols = {c.strip().lower(): c for c in df.columns}
     if "employee code" not in cols:

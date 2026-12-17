@@ -15,6 +15,10 @@ _IDENT = re.compile(r"^[A-Za-z0-9_]+$")
 MAX_SIDE = 1400
 _MAX_CACHE_BYTES = int(os.getenv("PM_IMG_CACHE_MAX_MB", "256")) * 1024 * 1024
 
+MAX_IMAGES_PER_TICKET = int(os.getenv("PM_IMG_MAX_PER_TICKET", "20"))
+_QUERY_TIMEOUT_MS = int(os.getenv("PM_IMG_QUERY_TIMEOUT_MS", "30000"))
+DEFAULT_BATCH_SIZE = int(os.getenv("PM_IMG_BATCH_SIZE", "50"))
+
 _img_pool: PooledDB | None = None
 _pool_lock = threading.Lock()
 
@@ -27,6 +31,10 @@ def _ident(name: str) -> str:
     if not _IDENT.match(name):
         raise ValueError(f"Unsafe SQL identifier in env config: {name!r}")
     return f"`{name}`"
+
+
+def _hint() -> str:
+    return f"/*+ MAX_EXECUTION_TIME({_QUERY_TIMEOUT_MS}) */ "
 
 
 def _is_configured() -> bool:
@@ -110,14 +118,53 @@ def clear_image_cache() -> None:
         _cache_bytes = 0
 
 
+def _batch_sql_windowed(table: str, ticket_col: str, blob_col: str,
+                        order_col: str | None, marks: str) -> str:
+    order = _ident(order_col) if order_col else _ident(ticket_col)
+    inner = (
+        f"SELECT {_ident(ticket_col)} AS ticket_id, {_ident(blob_col)} AS img, "
+        f"ROW_NUMBER() OVER (PARTITION BY {_ident(ticket_col)} ORDER BY {order}) AS rn "
+        f"FROM {_ident(table)} WHERE {_ident(ticket_col)} IN ({marks})"
+    )
+    return f"SELECT {_hint()}ticket_id, img FROM ({inner}) t WHERE rn <= %s"
+
+
+def _batch_sql_plain(table: str, ticket_col: str, blob_col: str,
+                     order_col: str | None, marks: str) -> str:
+    sql = (
+        f"SELECT {_hint()}{_ident(ticket_col)} AS ticket_id, {_ident(blob_col)} AS img "
+        f"FROM {_ident(table)} WHERE {_ident(ticket_col)} IN ({marks})"
+    )
+    if order_col:
+        sql += f" ORDER BY {_ident(ticket_col)}, {_ident(order_col)}"
+    return sql
+
+
+def _run_batch_query(table, ticket_col, blob_col, order_col, query_ids, limit_per_ticket):
+    marks = ", ".join(["%s"] * len(query_ids))
+    with _get_img_pool().connection() as conn:
+        with conn.cursor() as cur:
+            try:
+                sql = _batch_sql_windowed(table, ticket_col, blob_col, order_col, marks)
+                cur.execute(sql, (*query_ids, limit_per_ticket))
+            except pymysql.err.ProgrammingError:
+                log.warning("Window functions unavailable; using plain PM image query")
+                sql = _batch_sql_plain(table, ticket_col, blob_col, order_col, marks)
+                cur.execute(sql, tuple(query_ids))
+            return cur.fetchall()
+
+
 def preload_ticket_images(
     ticket_nos: list[str],
     limit_per_ticket: int = 8,
-    batch_size: int = 200,
+    batch_size: int = DEFAULT_BATCH_SIZE,
 ) -> dict:
     if not _is_configured():
         log.info("PM image DB not configured; skipping PM image preload")
         return {"configured": False, "tickets_requested": 0, "tickets_cached": 0, "images_cached": 0}
+
+    limit_per_ticket = max(1, min(int(limit_per_ticket), MAX_IMAGES_PER_TICKET))
+    batch_size = max(1, int(batch_size))
 
     table = os.environ["PM_IMG_TABLE"]
     ticket_col = os.environ["PM_IMG_TICKET_COL"]
@@ -150,18 +197,7 @@ def preload_ticket_images(
             if alt_id != raw_id:
                 query_ids.append(alt_id)
 
-        marks = ", ".join(["%s"] * len(query_ids))
-        sql = (
-            f"SELECT {_ident(ticket_col)} AS ticket_id, {_ident(blob_col)} AS img "
-            f"FROM {_ident(table)} WHERE {_ident(ticket_col)} IN ({marks})"
-        )
-        if order_col:
-            sql += f" ORDER BY {_ident(ticket_col)}, {_ident(order_col)}"
-
-        with _get_img_pool().connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(sql, tuple(query_ids))
-                rows = cur.fetchall()
+        rows = _run_batch_query(table, ticket_col, blob_col, order_col, query_ids, limit_per_ticket)
 
         grouped: dict[str, list[str]] = {raw_id: [] for raw_id in batch}
         for r in rows:
@@ -188,6 +224,7 @@ def preload_ticket_images(
 
 
 def fetch_ticket_images(ticket_no: str, limit: int = 8) -> tuple[list[str], str | None]:
+    limit = max(1, min(int(limit), MAX_IMAGES_PER_TICKET))
     raw_id = ticket_no.strip()
     cached = _cache_get(raw_id)
     if cached is not None:
@@ -204,7 +241,7 @@ def fetch_ticket_images(ticket_no: str, limit: int = 8) -> tuple[list[str], str 
     try:
         order_col = os.getenv("PM_IMG_ORDER_COL")
         sql = (
-            f"SELECT {_ident(blob_col)} AS img FROM {_ident(table)} "
+            f"SELECT {_hint()}{_ident(blob_col)} AS img FROM {_ident(table)} "
             f"WHERE {_ident(ticket_col)} IN (%s, %s)"
         )
         if order_col:
