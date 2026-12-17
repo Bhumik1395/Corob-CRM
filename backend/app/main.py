@@ -7,14 +7,12 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
-from app.core import config
 from app.core.db import get_connection
 from app.core.security_middleware import CsrfOriginCheckMiddleware, SecurityHeadersMiddleware
 from app.data.source_map import ALL_TABLES
 from app.data.source_repo import verify_tables
-from app.api import me, companies, combined_upload, login, engineer, data_admin
+from app.api import me, companies, login, engineer, data_admin
 from app.domains.pm import (
-    upload_router as pm_upload_router,
     dashboard_router as pm_dashboard_router,
     review_router as pm_review_router,
     print_router as pm_print_router,
@@ -47,23 +45,17 @@ else:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if config.DATA_SOURCE == "mysql":
-        problems = verify_tables(ALL_TABLES)
-        if problems:
-            raise RuntimeError("Source DB check failed: " + "; ".join(problems))
-        log.info("DATA_SOURCE=mysql: source DB verified")
-        if config.ENABLE_EXCEL_UPLOAD:
-            log.warning("ENABLE_EXCEL_UPLOAD=true has no effect while DATA_SOURCE=mysql")
-        from app.data.startup_loader import start_startup_load, stop
+    problems = verify_tables(ALL_TABLES)
+    if problems:
+        raise RuntimeError("Source DB check failed: " + "; ".join(problems))
+    log.info("Source DB verified")
+    from app.data.startup_loader import start_startup_load, stop
 
-        await asyncio.to_thread(start_startup_load, True)
-        try:
-            yield
-        finally:
-            stop()
-    else:
-        log.warning("DATA_SOURCE=excel: running on the uploaded-Excel backup path")
+    await asyncio.to_thread(start_startup_load, True)
+    try:
         yield
+    finally:
+        stop()
 
 
 _docs = os.getenv("ENABLE_DOCS") == "1"
@@ -107,10 +99,6 @@ app.include_router(data_admin.router)
 app.include_router(ownership_router)
 app.include_router(point_table_router)
 
-if config.DATA_SOURCE == "excel" and config.ENABLE_EXCEL_UPLOAD:
-    app.include_router(pm_upload_router.router)
-    app.include_router(combined_upload.router)
-
 
 @app.get("/health")
 def health():
@@ -126,16 +114,9 @@ def health_db():
 
 @app.get("/health/source")
 def health_source():
-    if config.DATA_SOURCE != "mysql":
-        return {"status": "skipped", "data_source": config.DATA_SOURCE}
     problems = verify_tables(ALL_TABLES)
     if problems:
         raise HTTPException(status_code=503, detail={"status": "down", "problems": problems})
     from app.data.startup_loader import get_status
 
     return {"status": "ok", "data_source": "mysql", "loader": get_status()}
-
-if _name_ == "_main_":
-    import uvicorn
-
-    uvicorn.run("app.main:app", host="localhost", port=3026, reload=True)

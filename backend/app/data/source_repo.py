@@ -8,6 +8,7 @@ from app.core.db import get_source_connection
 from app.data.source_map import SourceTable
 from app.data.ttl_cache import cache
 from app.core.config import SOURCE_MAX_ROWS, SOURCE_QUERY_TIMEOUT_MS, SOURCE_FETCH_CHUNK
+from dateutil.relativedelta import relativedelta
 
 class QueryLimitExceeded(RuntimeError):
     pass
@@ -138,3 +139,22 @@ def verify_tables(specs) -> list[str]:
 def _with_timeout(sql: str) -> str:
     return sql.replace("SELECT ", f"SELECT /*+ MAX_EXECUTION_TIME({SOURCE_QUERY_TIMEOUT_MS}) */ ", 1)
         
+def latest_date(spec: SourceTable) -> datetime | None:
+    if not spec.date_col:
+        return None
+    df = fetch_df(f"SELECT MAX({_q(spec.date_col)}) AS d FROM {_q(spec.table)}")
+    value = df["d"].iloc[0] if not df.empty else None
+    if value is None or pd.isna(value):
+        return None
+    return pd.Timestamp(value).to_pydatetime()
+
+def recent_window_start(spec: SourceTable, months: int) -> datetime | None:
+    latest = latest_date(spec)
+    if latest is None:
+        return None
+    first_of_month = latest.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return first_of_month - relativedelta(months=months - 1)
+
+
+def recent_window_starts(specs, months: int) -> dict[str, datetime | None]:
+    return {spec.table: recent_window_start(spec, months) for spec in specs}
