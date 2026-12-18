@@ -1,6 +1,13 @@
 import os
 from dataclasses import dataclass, field
 
+TEXT_DATE_FORMAT = "%m/%d/%y %h:%i %p"
+
+
+def _date_format(env_name: str) -> str | None:
+    value = os.getenv(env_name, TEXT_DATE_FORMAT).strip()
+    return value or None
+
 
 @dataclass(frozen=True)
 class SourceTable:
@@ -9,13 +16,15 @@ class SourceTable:
     date_col: str | None = None
     columns: dict = field(default_factory=dict)
     order_by: str | None = None
+    date_format: str | None = None
 
 
 PM = SourceTable(
-    table=os.getenv("SRC_TABLE_PM", "table_pm"),
+    table=os.getenv("SRC_TABLE_PM", "pm_data"),
     company_col="m_plant_cd",
     date_col="call_date",
     order_by="Ticket_no",
+    date_format=_date_format("SRC_DATE_FORMAT_PM"),
     columns={
         "Ticket_no": "Ticket No",
         "m_plant_cd": "Master Customer",
@@ -43,9 +52,10 @@ PM = SourceTable(
 )
 
 INSTALLATION = SourceTable(
-    table=os.getenv("SRC_TABLE_INSTALLATION", "table_installation"),
+    table=os.getenv("SRC_TABLE_INSTALLATION", "installation_data"),
     company_col="com_name",
     date_col="install_date",
+    date_format=_date_format("SRC_DATE_FORMAT_INSTALLATION"),
     columns={
         "com_name": "Customer Name",
         "m_sap_cd": "Dealer Code",
@@ -65,9 +75,10 @@ INSTALLATION = SourceTable(
 )
 
 SERVICE_CALLS = SourceTable(
-    table=os.getenv("SRC_TABLE_SERVICE", "table_service_calls"),
+    table=os.getenv("SRC_TABLE_SERVICE", "service_data"),
     company_col="com_name",
     date_col="call_date",
+    date_format=_date_format("SRC_DATE_FORMAT_SERVICE"),
     columns={
         "com_name": "Customer Name",
         "state_nm": "ZM/State",

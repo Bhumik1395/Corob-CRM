@@ -1,19 +1,24 @@
 from __future__ import annotations
 
+import logging
+import os
 from datetime import date, datetime, time as dt_time
 
 import pandas as pd
+from dateutil.relativedelta import relativedelta
 
+from app.core.config import SOURCE_FETCH_CHUNK, SOURCE_MAX_ROWS, SOURCE_QUERY_TIMEOUT_MS
 from app.core.db import get_source_connection
 from app.data.source_map import SourceTable
 from app.data.ttl_cache import cache
-from app.core.config import SOURCE_MAX_ROWS, SOURCE_QUERY_TIMEOUT_MS, SOURCE_FETCH_CHUNK
-from dateutil.relativedelta import relativedelta
+
+log = logging.getLogger(__name__)
+
+ALL = "__all__"
+
 
 class QueryLimitExceeded(RuntimeError):
     pass
-
-ALL = "__all__"
 
 
 def _q(identifier: str) -> str:
@@ -24,15 +29,27 @@ def _as_dt(d: date) -> datetime:
     return datetime.combine(d, dt_time.min) if not isinstance(d, datetime) else d
 
 
+def _date_expr(spec: SourceTable) -> str:
+    col = _q(spec.date_col)
+    if spec.date_format:
+        fmt = spec.date_format.replace("'", "''").replace("%", "%%")
+        return f"STR_TO_DATE({col}, '{fmt}')"
+    return col
+
+
+def _with_timeout(sql: str) -> str:
+    return sql.replace("SELECT ", f"SELECT /*+ MAX_EXECUTION_TIME({SOURCE_QUERY_TIMEOUT_MS}) */ ", 1)
+
+
 def select_sql(
     spec: SourceTable,
     n_company: int = 0,
     date_from: date | None = None,
     date_to: date | None = None,
+    limit: int | None = None,
 ) -> str:
     cols = ", ".join(f"{_q(src)} AS {_q(hdr)}" for src, hdr in spec.columns.items())
     sql = f"SELECT {cols} FROM {_q(spec.table)}"
-
     clauses: list[str] = []
     if n_company:
         marks = ", ".join(["%s"] * n_company)
@@ -40,16 +57,17 @@ def select_sql(
     if date_from is not None:
         if not spec.date_col:
             raise ValueError(f"{spec.table} has no date_col configured for date_from filter")
-        clauses.append(f"{_q(spec.date_col)} >= %s")
+        clauses.append(f"{_date_expr(spec)} >= %s")
     if date_to is not None:
         if not spec.date_col:
             raise ValueError(f"{spec.table} has no date_col configured for date_to filter")
-        clauses.append(f"{_q(spec.date_col)} < %s")
-
+        clauses.append(f"{_date_expr(spec)} < %s")
     if clauses:
         sql += " WHERE " + " AND ".join(clauses)
     if spec.order_by:
         sql += f" ORDER BY {_q(spec.order_by)}"
+    if limit:
+        sql += f" LIMIT {int(limit)}"
     return sql
 
 
@@ -104,6 +122,7 @@ def load_raw(
     company_slug: str | None,
     date_from: date | None = None,
     date_to: date | None = None,
+    limit: int | None = None,
 ) -> pd.DataFrame:
     params: list = []
     n_company = 0
@@ -117,9 +136,40 @@ def load_raw(
         params.append(_as_dt(date_from))
     if date_to is not None:
         params.append(_as_dt(date_to))
-
-    sql = select_sql(spec, n_company=n_company, date_from=date_from, date_to=date_to)
+    sql = select_sql(spec, n_company=n_company, date_from=date_from, date_to=date_to, limit=limit)
     return fetch_df(sql, tuple(params))
+
+
+def latest_date(spec: SourceTable) -> datetime | None:
+    if not spec.date_col:
+        return None
+    df = fetch_df(f"SELECT MAX({_date_expr(spec)}) AS d FROM {_q(spec.table)}")
+    value = df["d"].iloc[0] if not df.empty else None
+    if value is None or pd.isna(value):
+        return None
+    return pd.Timestamp(value).to_pydatetime()
+
+
+def recent_window_start(spec: SourceTable, months: int) -> datetime | None:
+    if os.getenv("STARTUP_ANCHOR", "now").strip().lower() == "data":
+        latest = latest_date(spec)
+        if latest is None:
+            return None
+        latest = min(latest, datetime.now())
+    else:
+        latest = datetime.now()
+    first_of_month = latest.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return first_of_month - relativedelta(months=months - 1)
+
+
+def recent_window_starts(specs, months: int) -> dict[str, datetime | None]:
+    starts: dict[str, datetime | None] = {}
+    for spec in specs:
+        start = recent_window_start(spec, months)
+        if start is None:
+            log.warning("%s: no dated rows found, skipping its recent window", spec.table)
+        starts[spec.table] = start
+    return starts
 
 
 def verify_tables(specs) -> list[str]:
@@ -135,26 +185,3 @@ def verify_tables(specs) -> list[str]:
         except Exception as exc:
             problems.append(f"{spec.table}: {exc}")
     return problems
-
-def _with_timeout(sql: str) -> str:
-    return sql.replace("SELECT ", f"SELECT /*+ MAX_EXECUTION_TIME({SOURCE_QUERY_TIMEOUT_MS}) */ ", 1)
-        
-def latest_date(spec: SourceTable) -> datetime | None:
-    if not spec.date_col:
-        return None
-    df = fetch_df(f"SELECT MAX({_q(spec.date_col)}) AS d FROM {_q(spec.table)}")
-    value = df["d"].iloc[0] if not df.empty else None
-    if value is None or pd.isna(value):
-        return None
-    return pd.Timestamp(value).to_pydatetime()
-
-def recent_window_start(spec: SourceTable, months: int) -> datetime | None:
-    latest = latest_date(spec)
-    if latest is None:
-        return None
-    first_of_month = latest.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    return first_of_month - relativedelta(months=months - 1)
-
-
-def recent_window_starts(specs, months: int) -> dict[str, datetime | None]:
-    return {spec.table: recent_window_start(spec, months) for spec in specs}
